@@ -287,7 +287,7 @@ def _approval_target(
         return None, False
     name = str(tool_name or "")
     raw: Any = None
-    if name in {"edit_file", "write_file", "delete_file"}:
+    if name in {"edit_file", "write_file", "delete_file", "download_file"}:
         raw = arguments.get("path")
     elif name == "run_shell":
         raw = arguments.get("cwd") or "."

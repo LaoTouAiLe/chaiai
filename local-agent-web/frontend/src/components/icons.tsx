@@ -157,24 +157,6 @@ export function Close({ size = 12 }: IconProps) {
   )
 }
 
-/** 「加图片」入口（2026-10-19）：图片框的轮廓，描述的是"图片"而不是"附件"。 */
-export function ImagePlus({ size = 14 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true" focusable="false">
-      <rect x="1.6" y="2.4" width="10.8" height="9.2" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="5" cy="5.8" r="1.05" fill="currentColor" />
-      <path
-        d="M2.4 10.4 5.7 7.4l2.5 2.2 1.6-1.4 1.8 1.7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 export function Doc({ size = 12 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">

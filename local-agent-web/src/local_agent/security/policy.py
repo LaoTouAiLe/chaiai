@@ -45,6 +45,7 @@ from local_agent.security.path_guard import (
     assert_not_protected_target,
     is_sensitive_path,
     is_within,
+    normalize_root,
     protected_target_reason,
     resolve_target,
 )
@@ -264,7 +265,9 @@ class SecurityPolicy:
         #: 边界时，``run_shell`` 直接拒绝执行，而不是"照常跑 + 一句说明"。默认 False 保持既有行为。
         require_sandbox: bool = False,
     ) -> None:
-        self.workspace_root = workspace_root
+        # 归一成真实路径**只做这一次**（2026-11-23）：见 `path_guard.normalize_root` 的说明——
+        # 短名根（8.3）会让 `display_path` 退回绝对路径。
+        self.workspace_root = normalize_root(workspace_root)
         # 不同会话不共享终端或浏览器；CLI 未提供会话键时只在当前策略内复用。
         from uuid import uuid4
 
@@ -508,9 +511,9 @@ class SecurityPolicy:
             # **失败闭合的开关**（2026-11-02）：默认照常跑（那时边界说明会出现在系统提示与权限页），
             # 但用户可以要求"没有内核级边界就别执行命令"。这条必须抛错而不是返回 None——返回 None
             # 就等于"进沙箱"变成了"不进沙箱"，两者在调用点长得一样。
-            if self.require_sandbox:
+            if self.require_sandbox or self.external_policy.standalone:
                 raise SecurityError(
-                    "security.require_sandbox 已开启，但当前平台给不出 OS 级写边界"
+                    "本次命令需要 OS 级写边界，但当前平台无法提供"
                     f"（{posix_sandbox.unavailable_reason()}）：已拒绝在无边界的情况下执行命令"
                 )
             return None
@@ -569,7 +572,7 @@ class SecurityPolicy:
         就返回了无写授权的请求，这里是第二道保险）。
         """
         result: list[str] = []
-        if self.external_policy.mode == "read-only":
+        if self.external_policy.mode == "read-only" or self.external_policy.standalone:
             return ()
         for grant_path, access in self.external_policy.grants.items():
             if access != "read_write":
@@ -635,6 +638,10 @@ class SecurityPolicy:
             SecurityError: 目标是受保护目录（或其内部）。
         """
         assert_not_protected_target(path, verb="修改")
+        private_root = self.external_policy.private_root
+        if (self.external_policy.standalone and private_root is not None
+                and self.is_external(path) and is_within(path, private_root.parent)):
+            raise SecurityError("禁止修改应用数据目录中的文件")
 
     def resolve_readable_file(self, path: str) -> Path:
         """解析只读文件路径，并拦下敏感文件。
@@ -666,14 +673,14 @@ class SecurityPolicy:
             "（这一步是产品设计上的边界，不是可以逐次批准的例外）"
         )
 
-    def resolve_writable_file(self, path: str) -> Path:
+    def resolve_writable_file(self, path: str, *, action: tuple[str, Mapping[str, Any]] | None = None) -> Path:
         """解析待修改的已有文件（架构 §6.3）。
 
         Raises:
             SecurityError: 路径越界、命中敏感文件模式或当前是只读档。
             FileOperationError: 目标不是文件或不存在。
         """
-        resolved = self.resolve_writable_path(path, verb="修改")
+        resolved = self.resolve_writable_path(path, verb="修改", action=action)
         if not resolved.is_file():
             raise FileOperationError(f"目标文件不存在或不是普通文件：{resolved.as_posix()}")
         return resolved
@@ -690,9 +697,12 @@ class SecurityPolicy:
         parts = [str(part) for part in plan.argv if str(part).strip()]
         if not parts:
             return False
-        # Windows 内建命令经适配器执行时，整条命令是最后一个 argv 元素
-        # （`cmd.exe /d /s /c del /q x`）——cmd 自己的 `/s` 不是递归标志，只能看这一段。
-        command = parts[-1]
+        # 取**原始命令行**，不能取 `parts[-1]`（2026-11-24 修正）：真实 `prepare_shell`
+        # 产出的 argv 是分段后的 `("del", "note.txt")`，`parts[-1]` 拿到的是**目标名本身**，
+        # `_SINGLE_DELETE_SHAPE` 于是永远匹配不上——这条豁免在真实链路上从未生效过
+        # （旧测试用 `argv=(command,)` 手工造出链路上不存在的形状，把 bug 掩盖了）。
+        # 平台内建命令（经适配器执行）一定带 `shell_command`；argv 直执行时退回拼接。
+        command = plan.shell_command or " ".join(parts)
         if any(char in command for char in "|&;<>$`\n"):
             return False
         lowered = command.lower()
@@ -719,7 +729,8 @@ class SecurityPolicy:
             return False
         return True
 
-    def resolve_writable_path(self, path: str, *, verb: str = "写入") -> Path:
+    def resolve_writable_path(self, path: str, *, verb: str = "写入",
+                              action: tuple[str, Mapping[str, Any]] | None = None) -> Path:
         """解析写入目标路径；目标可以不存在（架构 §6.4）。
 
         Raises:
@@ -731,10 +742,25 @@ class SecurityPolicy:
         self.require_side_effect_target(resolved)
         self.require_workspace_writable("写入文件")
         if target.access == "read":
+            if action is not None and self._standalone_file_approval(resolved):
+                from local_agent.security.approval import action_fingerprint
+
+                name, arguments = action
+                if (name in (*WRITE_TOOLS, "delete_file")
+                        and arguments.get("path") == path
+                        and self.is_granted(action_fingerprint(name, arguments, policy=self))):
+                    return resolved
             raise SecurityError(
                 "该路径当前只允许读，不能写入：请在「设置 → 权限」中把这个目录授权为「可读写」"
             )
         return resolved
+
+    def _standalone_file_approval(self, path: Path) -> bool:
+        return (
+            self.external_policy.standalone
+            and path.parent.is_dir()
+            and not path.is_dir()
+        )
 
     # ------------------------------------------------------------------ 工具分类
 
@@ -972,6 +998,18 @@ class SecurityPolicy:
                 allowed=False,
                 requires_approval=False,
                 reason=f"禁止{verb}受保护目标（{reason}）：{target.path.as_posix()}",
+            )
+        if target.external and self.external_policy.standalone and is_sensitive_path(target.path):
+            return SafetyDecision(False, False, f"禁止{verb}敏感文件：{target.path.as_posix()}")
+        private_root = self.external_policy.private_root
+        if (target.external and self.external_policy.standalone and private_root is not None
+                and is_within(target.path, private_root.parent)):
+            return SafetyDecision(False, False, "禁止修改应用数据目录中的文件")
+        if target.external and self.external_policy.standalone and (
+            target.access == "read_write" or self._standalone_file_approval(target.path)
+        ):
+            return SafetyDecision(
+                False, True, f"{verb}会话目录外的目标需要批准：{target.path.as_posix()}（仅这次操作）",
             )
         if target.access == "read":
             return SafetyDecision(

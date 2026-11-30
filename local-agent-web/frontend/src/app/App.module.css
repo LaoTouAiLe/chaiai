@@ -106,6 +106,7 @@ container-name: workbench;
 }
 
 /* A new conversation is one centered starting point. Existing turns keep the bottom dock. */
+.createSessionError { margin: 12px 0 0; color: var(--c-danger); font-size: var(--law-text-sm); }
 .main:has(> [data-empty-conversation='true']):has(> [data-composer-mode='input']) { overflow-y: auto; }
 .main:has(> [data-empty-conversation='true']):has(> [data-composer-mode='input']) > [data-empty-conversation='true'] {
   flex: 0 0 auto;

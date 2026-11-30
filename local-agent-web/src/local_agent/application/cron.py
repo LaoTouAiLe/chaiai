@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 #: 扫描间隔。30 秒是"分钟级排期"与"不白烧 CPU"之间的折中。
 DEFAULT_INTERVAL_SECONDS = 30.0
+#: 连续多少个间隔没有**完整走完**一轮扫描就算卡住。取 3 是为了容忍偶发的慢查询。
+STALE_TICKS = 3
 MAX_NAME = 80
 MAX_PROMPT = 4000
 MAX_RUNS_LIMIT = 100
@@ -94,9 +97,38 @@ def _validated(name: str, prompt: str, mode: str) -> tuple[str, str, str]:
     return clean_name, clean_prompt, mode
 
 
-def list_jobs(service: ApplicationService, *, scheduler_running: bool = False) -> CronJobsView:
+def _scheduler_fields(scheduler: CronScheduler | None) -> dict[str, Any]:
+    """调度器的可观测状态（2026-11-24）。
+
+    没在跑时必须能说清"为什么不跑"，跑着时必须能看出"是不是卡住了"——两种情况对用户都是
+    "任务不会按时触发"，但处置方式完全不同：前者去查启动方式/锁，后者去查服务是否卡死。
+    """
+    if scheduler is None:
+        return {
+            "scheduler_running": False,
+            "scheduler_blocked_reason": None,
+            "last_tick_at": None,
+            "scheduler_stale": False,
+        }
+    running = scheduler.running
+    since = scheduler.last_activity_monotonic()
+    stale = running and since is not None and (
+        time.monotonic() - since > scheduler.interval * STALE_TICKS
+    )
+    return {
+        "scheduler_running": running,
+        "scheduler_blocked_reason": scheduler.blocked_reason,
+        "last_tick_at": scheduler.last_tick_at,
+        "scheduler_stale": stale,
+    }
+
+
+def list_jobs(service: ApplicationService, *,
+              scheduler: CronScheduler | None = None) -> CronJobsView:
     jobs = service._sqlite_access(lambda: service._cron.list_jobs())
-    return CronJobsView(jobs=[_job_view(job) for job in jobs], scheduler_running=scheduler_running)
+    return CronJobsView(
+        jobs=[_job_view(job) for job in jobs], **_scheduler_fields(scheduler),
+    )
 
 
 def create_job(
@@ -187,26 +219,64 @@ def list_runs(service: ApplicationService, job_id: str, *, offset: int = 0,
 
 
 class CronScheduler:
-    """进程内单线程扫描器（§21.5）。多进程由调用方的 filelock 保证只有一个在跑。"""
+    """进程内单线程扫描器（§21.5）。多进程由调用方的 filelock 保证只有一个在跑。
+
+    ``instance_locked`` 默认 **False**：拿不到单实例锁时宁可不启动，也不要在两个进程里各跑一份
+    调度——同一批任务会被触发两次、两个会话同时改同一批文件。只有确认自己持有锁的调用方才传 True。
+    """
 
     def __init__(self, service: ApplicationService, *,
-                 interval: float = DEFAULT_INTERVAL_SECONDS) -> None:
+                 interval: float = DEFAULT_INTERVAL_SECONDS,
+                 instance_locked: bool = False) -> None:
         self._service = service
         self._interval = interval
+        self._instance_locked = instance_locked
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._guard = threading.Lock()
+        #: 没有启动的可读原因；``None`` = 没被拦住（没启动只是还没 start 或已经 stop）。
+        self._blocked_reason: str | None = None
+        self._started_monotonic: float | None = None
+        self._last_tick_at: str | None = None
+        self._last_tick_monotonic: float | None = None
 
     @property
     def running(self) -> bool:
         thread = self._thread
         return thread is not None and thread.is_alive()
 
+    @property
+    def interval(self) -> float:
+        return self._interval
+
+    @property
+    def blocked_reason(self) -> str | None:
+        return self._blocked_reason
+
+    @property
+    def last_tick_at(self) -> str | None:
+        return self._last_tick_at
+
+    def last_activity_monotonic(self) -> float | None:
+        """心跳参照点：最近一次**完整走完**的扫描；还没跑过就用启动时刻。"""
+        if self._last_tick_monotonic is not None:
+            return self._last_tick_monotonic
+        return self._started_monotonic
+
     def start(self) -> None:
         with self._guard:
             if self.running:
                 return
+            if not self._instance_locked:
+                self._blocked_reason = (
+                    "没有持有单实例锁（instance_lock=False），"
+                    "无法保证只有一个进程在触发任务。"
+                )
+                logger.warning("定时任务调度器未启动：%s", self._blocked_reason)
+                return
+            self._blocked_reason = None
             self._stop.clear()
+            self._started_monotonic = time.monotonic()
             self._thread = threading.Thread(target=self._loop, name="cron-scheduler", daemon=True)
             self._thread.start()
 
@@ -226,11 +296,17 @@ class CronScheduler:
                 logger.exception("定时任务扫描失败")
 
     def tick(self, *, now: datetime | None = None) -> int:
-        """跑一轮扫描，返回到期任务数。可被测试直接调用，不必起线程。"""
+        """跑一轮扫描，返回到期任务数。可被测试直接调用，不必起线程。
+
+        心跳只在这一轮**完整走完**后更新：查询/记账中途抛异常时不更新，连续几个间隔就会在页面上
+        显示"调度器卡住"——这正是需要用户看到的事实，而不是静默地一直不跑。
+        """
         moment = now or _now()
         due = self._service._sqlite_access(lambda: self._service._cron.due_jobs(moment.isoformat()))
         for job in due:
             self._fire(job, moment)
+        self._last_tick_at = _now().isoformat()
+        self._last_tick_monotonic = time.monotonic()
         return len(due)
 
     # ---- 单个任务 -----------------------------------------------------

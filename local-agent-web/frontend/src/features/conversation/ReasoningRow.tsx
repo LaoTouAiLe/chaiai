@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronRight } from '../../components/icons'
+import { WorkbenchIcon } from '../../components/WorkbenchIcon'
 import styles from './ReasoningRow.module.css'
 import { useGeneralPreferences } from '../settings/preferencesContext'
 import { MarkdownMessage } from './MarkdownMessage'
@@ -33,7 +34,7 @@ export function ReasoningRow({ text, running, truncated = false }: {
     <div className={styles.root} data-state={running ? 'running' : 'complete'}>
       <button type="button" className={styles.row} aria-expanded={expanded} aria-controls={bodyId}
         aria-label={running ? '思考中' : '思考'} onClick={() => setOverride(!expanded)}>
-        <span className={styles.icon} aria-hidden="true">✧</span>
+        <WorkbenchIcon className={styles.icon} name="reasoning" size={14} />
         {/* 中文界面里只剩这一处英文（2026-10-22）：`Think` 是 Codex 的终端文案，Web 端没必要沿用。 */}
         <span className={styles.title}>{running ? '思考中' : '思考'}</span>
         <span className={styles.chevron} data-open={expanded}><ChevronRight /></span>

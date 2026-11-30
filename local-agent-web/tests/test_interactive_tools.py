@@ -204,6 +204,89 @@ def test_external_download_denied_before_network(policy, tmp_path, monkeypatch):
         download_to_file(policy, "https://example.com", str(tmp_path.parent / "external.bin"))
 
 
+def test_standalone_download_defaults_to_session_and_checks_approved_destination(
+    policy, tmp_path, http_download,
+):
+    from local_agent.security.approval import action_fingerprint
+
+    policy.external_policy = ExternalPathPolicy(standalone=True)
+    url, body = http_download
+    download_to_file(policy, url + "/redirect", "session.bin")
+    assert (tmp_path / "session.bin").read_bytes() == body
+    target = tmp_path.parent / f"{tmp_path.name}.bin"
+    args = {"path": str(target), "url": url + "/redirect", "overwrite": False}
+    with pytest.raises(SecurityError):
+        download_to_file(policy, args["url"], args["path"])
+    policy.grant(action_fingerprint("download_file", args, policy=policy))
+    with pytest.raises(SecurityError):
+        download_to_file(policy, url + "/different", args["path"])
+    download_to_file(policy, args["url"], args["path"])
+    assert target.read_bytes() == body
+
+
+def test_download_overwrite_approval_expires_if_the_file_changes(policy, tmp_path, monkeypatch):
+    from local_agent.security.approval import action_fingerprint
+
+    policy.external_policy = ExternalPathPolicy(standalone=True)
+    target = tmp_path.parent / f"{tmp_path.name}-existing.txt"
+    target.write_bytes(b"approved original")
+    url = "https://example.com/update.txt"
+    args = {"path": str(target), "url": url, "overwrite": True}
+    policy.grant(action_fingerprint("download_file", args, policy=policy))
+    target.write_bytes(b"user edit")
+    monkeypatch.setattr("urllib.request.build_opener", lambda *_: pytest.fail("must not access network"))
+    with pytest.raises(SecurityError):
+        download_to_file(policy, url, str(target), overwrite=True)
+    assert target.read_bytes() == b"user edit"
+
+
+def test_download_does_not_overwrite_an_edit_during_transfer(policy, tmp_path, monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    url = "https://example.com/update.txt"
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"original")
+
+    class Response(BytesIO):
+        status = 200
+
+        def read(self, size=-1):
+            target.write_bytes(b"edited during transfer")
+            return super().read(size)
+
+    response = Response(b"download")
+    response.url = url
+    monkeypatch.setattr("urllib.request.build_opener", lambda *_: SimpleNamespace(open=lambda *_, **__: response))
+    with pytest.raises(SecurityError, match="下载期间目标文件已变化"):
+        download_to_file(policy, url, target.name, overwrite=True)
+    assert target.read_bytes() == b"edited during transfer"
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_standalone_shell_requires_os_sandbox_and_limits_writes(app_config, tmp_path, monkeypatch):
+    from local_agent.security import posix_sandbox, win_sandbox
+    from local_agent.security.path_guard import normalize_grant_path
+
+    root = tmp_path / "session"
+    root.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    policy = SecurityPolicy.from_config(
+        app_config, workspace_root=root,
+        external_policy=ExternalPathPolicy(
+            standalone=True, grants={normalize_grant_path(elsewhere): "read_write"},
+        ),
+    )
+    monkeypatch.setattr(win_sandbox, "is_supported", lambda: False)
+    monkeypatch.setattr(posix_sandbox, "available", lambda: True)
+    request = policy.shell_sandbox_request()
+    assert request is not None and request.writable_paths == (str(root.resolve()),)
+    monkeypatch.setattr(posix_sandbox, "available", lambda: False)
+    with pytest.raises(SecurityError, match="需要 OS 级写边界"):
+        policy.shell_sandbox_request()
+
+
 @pytest.mark.parametrize("url", ["file:///C:/a", "javascript:alert(1)", "https://user:pass@example.com", "data:text/html,x"])
 def test_browser_rejects_non_web_navigation(url):
     with pytest.raises(ValueError):

@@ -997,10 +997,7 @@ export interface paths {
          */
         get: operations["list_sessions_api_sessions_get"];
         put?: never;
-        /**
-         * 新建会话
-         * @description 新建会话并切换过去；`workspace_id` 缺省表示沿用库的启动默认工作区。
-         */
+        /** 新建会话 */
         post: operations["create_session_api_sessions_post"];
         delete?: never;
         options?: never;
@@ -3037,7 +3034,7 @@ export interface components {
         };
         /**
          * CreateSessionRequest
-         * @description 新建会话；两项都可以缺省（沿用库的启动默认工作区、自动命名）。
+         * @description 显式传入 workspace_id=null 创建无工作区会话；省略该字段沿用启动默认工作区。
          */
         CreateSessionRequest: {
             /**
@@ -3048,7 +3045,10 @@ export interface components {
             mode: "chat" | "agent";
             /** Title */
             title?: string | null;
-            /** Workspace Id */
+            /**
+             * Workspace Id
+             * @description 已有工作区的标识；null 创建无工作区会话，省略沿用启动默认工作区。
+             */
             workspace_id?: string | null;
         };
         /**
@@ -3124,11 +3124,20 @@ export interface components {
         CronJobsView: {
             /** Jobs */
             jobs: components["schemas"]["CronJobView"][];
+            /** Last Tick At */
+            last_tick_at?: string | null;
+            /** Scheduler Blocked Reason */
+            scheduler_blocked_reason?: string | null;
             /**
              * Scheduler Running
              * @default false
              */
             scheduler_running: boolean;
+            /**
+             * Scheduler Stale
+             * @default false
+             */
+            scheduler_stale: boolean;
         };
         /** CronRunView */
         CronRunView: {
@@ -3545,6 +3554,11 @@ export interface components {
             kind: "create" | "modify" | "delete";
             /** Last At */
             last_at: string;
+            /**
+             * Outside Workspace
+             * @default false
+             */
+            outside_workspace: boolean;
             /** Path */
             path: string;
             /** Unavailable Reason */
@@ -5989,7 +6003,7 @@ export interface components {
             turn_usages?: components["schemas"]["TurnUsageView"][];
             usage?: components["schemas"]["TurnRecordView"] | null;
             workflow?: components["schemas"]["WorkflowView"] | null;
-            workspace: components["schemas"]["WorkspaceRef"];
+            workspace: components["schemas"]["WorkspaceRef"] | null;
         };
         /**
          * SessionSnapshotEvent
@@ -6074,7 +6088,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-            workspace: components["schemas"]["WorkspaceRef"];
+            workspace: components["schemas"]["WorkspaceRef"] | null;
         };
         /**
          * SideChatView
@@ -6612,7 +6626,7 @@ export interface components {
             state: "queued" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "needs_review";
             /** Task Id */
             task_id: string;
-            workspace: components["schemas"]["WorkspaceRef"];
+            workspace: components["schemas"]["WorkspaceRef"] | null;
         };
         /** TerminalDecision */
         TerminalDecision: {

@@ -9,6 +9,8 @@ interface TopBarProps {
   title: string
   /** Null while no workspace is selected: no breadcrumb is shown. */
   workspace: string | null
+  standalone?: boolean
+  hasSession?: boolean
   activeTab: ViewTab
   /**
    * 切换页签。
@@ -41,6 +43,8 @@ interface TopBarProps {
 export function TopBar({
   title,
   workspace,
+  standalone = false,
+  hasSession = true,
   activeTab,
   onSelectTab,
   onOpenMap,
@@ -67,17 +71,18 @@ export function TopBar({
 
   return <header className={styles.bar}>
     <div className={styles.left}>
-      <div className={styles.breadcrumb}><WorkbenchIcon name="folder" size={16} /><span>{workspace ?? '本地工作台'}</span></div>
+      {hasSession ? <div className={styles.breadcrumb}><WorkbenchIcon name="folder" size={16} /><span>{workspace ?? '本地工作台'}</span></div> : null}
       <h1 className={styles.title}>{title}</h1>
+      {standalone ? <span className={styles.mobileScope}>无工作区</span> : null}
     </div>
     <div className={styles.actions}>
       {sideChatParent === null ? null : <button type="button" className={styles.sideChatTag} onClick={onPromoteSideChat} title={`这是从「${sideChatParent}」开的侧聊。点一下变成正式会话。`}>
         侧聊{onPromoteSideChat === undefined ? null : <span className={styles.sideChatHint}>提升</span>}
       </button>}
       {onTogglePanel === undefined ? null : <Button variant={panelOpen ? 'secondary' : 'ghost'} size="sm" aria-label="工作面板" aria-pressed={panelOpen} title="工作面板" onClick={onTogglePanel}>
-        <WorkbenchIcon name="expand" size={16} /><span className={styles.panelLabel}>工作面板</span>
+        <WorkbenchIcon name="panel" size={16} /><span className={styles.panelLabel}>工作面板</span>
       </Button>}
     </div>
-    <div className={styles.tabs}><SegmentedControl options={options} value={activeTab} onChange={interactive ? select : undefined} ariaLabel="会话视图" variant="plain" /></div>
+    {hasSession ? <div className={styles.tabs}><SegmentedControl options={options} value={activeTab} onChange={interactive ? select : undefined} ariaLabel="会话视图" variant="plain" /></div> : null}
   </header>
 }

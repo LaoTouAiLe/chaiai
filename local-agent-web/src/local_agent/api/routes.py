@@ -1441,10 +1441,10 @@ def build_router(runtime: ApiRuntime) -> APIRouter:
         summary="新建会话",
     )
     def create_session(payload: CreateSessionRequest | None = None) -> SessionSummaryView:
-        """新建会话并切换过去；`workspace_id` 缺省表示沿用库的启动默认工作区。"""
         options = payload or CreateSessionRequest()
         return service.create_session(
-            title=options.title, workspace_id=options.workspace_id, mode=options.mode
+            title=options.title, workspace_id=options.workspace_id, mode=options.mode,
+            workspace_bound=not (options.workspace_id is None and "workspace_id" in options.model_fields_set),
         )
 
     @router.get(

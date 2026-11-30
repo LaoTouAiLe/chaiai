@@ -370,9 +370,9 @@ export function removeWorkspace(id: string): Promise<void> {
   return request(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-/** 新建会话；不传工作区就用服务端启动时的默认工作区。 */
+/** workspace_id 为 null 时新建无工作区会话。 */
 export function createSession(
-  payload: { title?: string; workspace_id?: string; mode?: 'chat' | 'agent' } = {},
+  payload: { title?: string; workspace_id?: string | null; mode?: 'chat' | 'agent' } = {},
 ): Promise<Schemas['SessionSummaryView']> {
   return request('/api/sessions', { method: 'POST', body: JSON.stringify(payload) })
 }

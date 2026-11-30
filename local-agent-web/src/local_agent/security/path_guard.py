@@ -296,6 +296,8 @@ class ExternalPathPolicy:
     grants: Mapping[str, GrantAccess] = field(default_factory=dict)
     #: 内部委派保留指定 scope 的边界；不作为用户档位、配置或 API 字段公开。
     workspace_only: bool = False
+    standalone: bool = False
+    private_root: Path | None = None
 
     def allows_workspace_write(self) -> bool:
         """当前档位是否允许**写工作区内的文件**（2026-10-15）。
@@ -319,7 +321,10 @@ class ExternalPathPolicy:
 
     def access_for(self, resolved: Path) -> AccessLevel | None:
         """本机外部目标默认只读；只读档不因已有可写授权而获得写权限。"""
-        if self.workspace_only:
+        if self.workspace_only or (
+            self.private_root is not None
+            and (resolved == self.private_root or self.private_root in resolved.parents)
+        ):
             return None
         if self.mode == "read-only":
             return "read"
@@ -523,6 +528,20 @@ def _resolve(path: Path) -> Path:
     except OSError:  # pragma: no cover - 极少数无法解析的路径
         resolved = path.absolute()
     return _strip_windows_trailing(resolved)
+
+
+def normalize_root(path: Path) -> Path:
+    """把**工作区根**归一成真实路径（架构 §15.8）。
+
+    为什么要一个单独入口（2026-11-23）：根只需在策略构造时归一**一次**，而此后的每处比对
+    （``display_path`` 的 ``relative_to``、``is_within``、沙箱可写根）用的都是这一份值。
+
+    Windows 上 ``%TEMP%`` 之类可能是 **8.3 短名**（``C:\\Users\\LAOTOU~1\\…``），而文件工具
+    会把目标 ``resolve()`` 成长名。两边名字不同，``relative_to`` 抛 ``ValueError``，``display_path``
+    于是退回**绝对路径**——模型与页面看到的就是另一套名字，违反"工作区内写相对路径"的口径。
+    实证：评测夹具在短名 TEMP 下拿到的是 ``C:/Users/<长名>/AppData/.../bounds.py``。
+    """
+    return _resolve(path)
 
 
 def _strip_windows_trailing(path: Path) -> Path:

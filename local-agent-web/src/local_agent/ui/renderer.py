@@ -261,7 +261,7 @@ def render_status(snapshot: SessionSnapshot) -> None:
     """渲染会话状态与最终结果摘要（结论只来自快照，页面不自算）。"""
     st.caption(
         f"会话状态：{session_state_text(snapshot)}"
-        + (f"；工作区：{snapshot.workspace.display_name}")
+        + (f"；工作区：{snapshot.workspace.display_name}" if snapshot.workspace is not None else "；无工作区")
     )
     if snapshot.plan is not None and snapshot.plan.steps:
         with st.expander(f"计划：{snapshot.plan.goal}", expanded=False):

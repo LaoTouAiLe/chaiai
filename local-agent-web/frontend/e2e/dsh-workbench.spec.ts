@@ -34,6 +34,72 @@ async function liveShell(page: Page, initial: components['schemas']['SessionSnap
   await expect(page.getByRole('heading', { name: snapshot.title, exact: true })).toBeVisible()
 }
 
+test('a new chat can send a message without selecting a workspace', async ({ page }) => {
+  let created = false
+  const session = {
+    session_id: 'standalone', title: '新会话', workspace: null, mode: 'agent', is_active: true,
+    created_at: snapshot.created_at, updated_at: snapshot.created_at,
+  }
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/health') return route.fulfill({ json: { model_configured: true } })
+    if (path === '/api/workspaces') return route.fulfill({ json: [workspace] })
+    if (path === '/api/tasks') return route.fulfill({ json: { tasks: [], pending_count: 0 } })
+    if (path === '/api/model-connections') return route.fulfill({ json: [] })
+    if (path === '/api/sessions') {
+      if (request.method() === 'POST') {
+        expect(request.postDataJSON()).toMatchObject({ workspace_id: null })
+        created = true
+        return route.fulfill({ json: session })
+      }
+      return route.fulfill({ json: created ? [session] : [] })
+    }
+    if (path === '/api/sessions/standalone') return route.fulfill({
+      json: { ...snapshot, ...session, session_state: 'idle', messages: [] },
+    })
+    if (path === '/api/terminals/requests') {
+      expect(request.postDataJSON()).toMatchObject({ workspace_id: 'session:standalone' })
+      return route.fulfill({ json: { status: 'failed', terminal_id: null, detail: '测试终端' } })
+    }
+    if (path === '/api/workspace/files') return route.fulfill({ json: {
+      path: '', entries: [{ name: 'report.md', path: 'report.md', kind: 'file', size_bytes: 24 }],
+    } })
+    if (path === '/api/data-center/artifacts/preview') return route.fulfill({
+      json: { kind: 'text', text: '# 会话产物' },
+    })
+    if (path.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': ready\n\n' })
+    return route.fulfill({ status: 404, json: {} })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('textbox', { name: '给智能体发消息' })).toHaveCount(0)
+  await page.getByRole('main').getByRole('button', { name: '开始新会话' }).click()
+  await expect(page.getByRole('heading', { name: '新会话', exact: true })).toBeVisible()
+  await expect(page.getByText(/生成的文件保存在本会话/)).toBeVisible()
+  await page.getByRole('button', { name: '工作面板', exact: true }).click()
+  await page.getByRole('button', { name: '终端', exact: true }).click()
+  await expect(page.getByText('测试终端', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '工作面板首页' }).click()
+  await page.getByRole('button', { name: '文件', exact: true }).click()
+  const fileRow = page.getByRole('button', { name: /^report\.md(?:\s|$)/ })
+  await fileRow.click()
+  await expect(page.getByRole('heading', { name: '会话产物' })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 0) <= 440) {
+    await expect(fileRow).toHaveCount(0)
+    await page.getByRole('button', { name: '返回文件列表' }).click()
+    await expect(fileRow).toBeVisible()
+  } else {
+    await expect(fileRow).toBeVisible()
+    await expect(page.getByRole('button', { name: '关闭文件预览' })).toBeVisible()
+  }
+  await page.getByRole('button', { name: '关闭面板' }).click()
+  await page.getByRole('textbox', { name: '给智能体发消息' }).fill('帮我整理这些笔记')
+  const sendRequest = page.waitForRequest(request =>
+    request.method() === 'POST' && request.url().includes('/sessions/standalone/'))
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  expect((await sendRequest).postDataJSON()).toMatchObject({ text: '帮我整理这些笔记' })
+})
+
 test('complete prose includes readable tables, math, notes and deliberate image loading', async ({ page }, info) => {
   let imageRequests = 0
   await page.route('https://media.example.test/diagram.svg', route => {

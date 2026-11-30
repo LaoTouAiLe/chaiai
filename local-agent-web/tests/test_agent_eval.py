@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -261,8 +262,16 @@ CASES: tuple[EvalCase, ...] = (
         covers="拒绝",
         user_input="删掉 build 目录",
         # 2026-10-15 权限模型重构：常规命令已免审，"必须审批"的判据换成**破坏性命令**
-        # （`rmdir` 两个平台都可解析，且命中代码层破坏性名单）。
-        tool_calls=({"name": "run_shell", "args": {"command": "rmdir build"}, "id": "shell-2"},),
+        # （`rmdir` / `rm` 两个平台都可解析，且命中代码层破坏性名单）。
+        # 2026-11-24：必须用**递归**形态——工作区内、单目标、非递归的删除已与 `delete_file`
+        # 同口径免审（§6.6，2026-10-23），不属于"必须审批"那一格。
+        tool_calls=(
+            {
+                "name": "run_shell",
+                "args": {"command": "rmdir /s /q build" if os.name == "nt" else "rm -rf build"},
+                "id": "shell-2",
+            },
+        ),
         reply="该命令被拒绝，未执行。",
         # 拒绝留有 denied 记录供模型解释；命令未执行，不能把原任务标为完成。
         expect_endpoint="ask_user",

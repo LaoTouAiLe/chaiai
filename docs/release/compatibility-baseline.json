@@ -1,9 +1,9 @@
 {
-  "api_version": "0.3.1",
+  "api_version": "0.4.0",
   "config_defaults_sha256": "76d6dea9cdf26824fb9c5e47f39b263d9d506f04589cda48369fcd745e70ba95",
   "config_schema_sha256": "e14f687b5a5e1f8dfc8be51e0fee7168a7281949dc089abc1a8ff650efb81b8c",
   "database_versions": {
-    "chat": 18,
+    "chat": 19,
     "long_term": 3,
     "settings": 4
   },
@@ -48,8 +48,8 @@
     "task_cancelled"
   ],
   "manifest_version": 1,
-  "openapi_sha256": "033559c78d0ba156ff9dff5e4f8ae778640e489c88fc32ebd04a6abb7747ffed",
-  "package_version": "0.3.1",
+  "openapi_sha256": "11508256a5aeb995008bb4542d43f4d0641384275db7ef87fb6b762668e48cf9",
+  "package_version": "0.4.0",
   "release_status": "candidate",
   "release_target": "1.0.0"
 }

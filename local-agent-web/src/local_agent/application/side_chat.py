@@ -97,7 +97,8 @@ def create_side_chat(
     siblings = service._sqlite_access(lambda: service._sessions.side_chats(parent_session_id))
     summary = service.create_session(
         title=f"{parent.title} · 侧聊 {len(siblings) + 1}",
-        workspace_root=Path(parent.workspace_root),
+        workspace_root=Path(parent.workspace_root) if parent.workspace_bound else None,
+        workspace_bound=parent.workspace_bound,
         # 闲聊模式（2026-10-23 用户裁定）：侧聊不是"另一个执行线程"，是"旁边问一句"。
         # 继承父会话的 mode 会让它带上全套工具，与闲聊的定位不符。
         mode="chat",

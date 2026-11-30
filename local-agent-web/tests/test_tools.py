@@ -1870,6 +1870,9 @@ def test_destructive_commands_still_ask_in_every_tier(tmp_path: Path) -> None:
 
     底线必须由代码给：``security.shell.blocked_patterns`` 出厂是空列表，没有底线的话
     "破坏性命令要问"在默认配置下等于没落地，放行档一开 `format C:` 就会直接执行。
+
+    用**递归**形态：工作区内单目标非递归的删除有一条豁免（§6.6，2026-10-23），
+    它不属于"任何档位都要批"这一格。
     """
     from local_agent.config import ShellSecurityConfig
     from local_agent.security.shell_guard import prepare_shell
@@ -1877,13 +1880,14 @@ def test_destructive_commands_still_ask_in_every_tier(tmp_path: Path) -> None:
     assert ShellSecurityConfig().blocked_patterns == [], "出厂配置确实一个模式都没配"
 
     plan = prepare_shell(
-        "rmdir build", config=ShellSecurityConfig(), workspace_root=tmp_path, platform="windows"
+        "rmdir /s /q build", config=ShellSecurityConfig(), workspace_root=tmp_path,
+        platform="windows",
     )
     assert plan.destructive is True, "底线要认出删除类命令（`rmdir`）"
 
     for mode in ("read-only", "workspace-write", "danger-full-access"):
         decision = _tier_policy(tmp_path, mode).classify_tool(
-            "run_shell", {"command": "rmdir build"}
+            "run_shell", {"command": "rmdir /s /q build"}
         )
         assert decision.allowed is False, mode
         assert decision.requires_approval is True, mode
@@ -2036,7 +2040,9 @@ def test_run_shell_approval_is_one_shot(tmp_path: Path, app_config: AppConfig) -
     "批准一次"这件事仍然必须是一次性的。
     """
     policy = _shell_policy(tmp_path, app_config, whitelist=[])
-    command = "rmdir build" if os.name == "nt" else "rm -rf build"
+    # 递归形态：工作区内单目标非递归的删除已与 `delete_file` 同口径免审（§6.6，2026-10-23），
+    # 那就进不了审批，也就测不到"批准是一次性的"。
+    command = "rmdir /s /q build" if os.name == "nt" else "rm -rf build"
     fingerprint = _fingerprint(policy, command)
 
     policy.grant(fingerprint)
@@ -2073,8 +2079,9 @@ def test_run_shell_approval_is_bound_to_the_command(
     判据用两条**破坏性命令**（都要人工批准）：批准了删 `build` 不等于能删 `dist`。
     """
     policy = _shell_policy(tmp_path, app_config, whitelist=[])
-    approved = "rmdir build" if os.name == "nt" else "rm -rf build"
-    other = "rmdir dist" if os.name == "nt" else "rm -rf dist"
+    # 两条都用递归形态：非递归的单目标删除已免审（§6.6，2026-10-23），不会进入审批路径。
+    approved = "rmdir /s /q build" if os.name == "nt" else "rm -rf build"
+    other = "rmdir /s /q dist" if os.name == "nt" else "rm -rf dist"
 
     policy.grant(_fingerprint(policy, approved))
     try:

@@ -15,7 +15,7 @@
 > cron jobs — most of the skeleton an agent needs is already running here, and the rest is being finished.
 > Everything follows one rule: implement it yourself, or you do not really understand it.
 >
-> v0.3.1 is still evolving: APIs will move and boundaries are being sharpened. **Not recommended as a production
+> v0.4.0 is still evolving: APIs will move and boundaries are being sharpened. **Not recommended as a production
 > dependency** — but it is **readable, inspectable and changeable**: the trade-offs are written down in
 > `ARCHITECTURE.md` and `docs/`, not hidden behind "internal implementation".
 >
@@ -24,7 +24,7 @@
 
 **Stack**: Python 3.13 · FastAPI + SSE · LangGraph (tool loop and checkpoints) · SQLite / Chroma ·
 React 19 + Vite 8 + TypeScript · PyInstaller onedir + Inno Setup + WebView2 ·
-**3568 backend tests, 773 frontend tests**
+**3586 backend tests, 778 frontend tests**
 
 ![Chat with tool execution](docs/assets/screenshots/conversation.png)
 
@@ -75,6 +75,9 @@ Prefer a desktop window over a browser tab: `uv run python -m local_agent.api --
 Configuration: you can start with no `config.yaml` at all and add a model connection in the UI. If you do want a file,
 copy `config.yaml.example` / `.env.example` — **do not overwrite an existing `config.yaml`**.
 
+Choose **Start a new chat** to begin without choosing a folder. Use a workspace's menu to start a chat for that project.
+The work panel shows the current chat's files and can open a sandboxed terminal in the same directory.
+
 ## Features
 
 | Capability | In one line |
@@ -116,10 +119,10 @@ copy `config.yaml.example` / `.env.example` — **do not overwrite an existing `
 
 | Action | Handling |
 | --- | --- |
-| Read files inside the workspace, list directories, search | no approval |
+| Read ordinary files, list directories, search | Enter an absolute path for a target outside the current directory |
 | Write files, run commands | approval card — "Allow once" applies to that one call only |
 | Open a terminal | no approval: opening it *is* the grant; writes stay bounded by the sandbox |
-| Write outside the workspace | grant that directory first; grants are revocable, and reads still work after revoking |
+| Write outside the current directory | A chat without a workspace asks for approval for the specific operation and target. For workspace chats, manage writable directories in Settings → Permissions |
 | High-risk deletions | two-stage approval: the first "allow" asks again |
 
 ### Files and commands
@@ -248,6 +251,8 @@ URL — so previewing your frontend goes through the same tab: run `npm run dev`
 | Mobile access state | `mobile/` in the same directory: `pairing.json` (device grants, hashes only) and `certs/` (self-signed LAN certificate) |
 
 The data root can be moved to any absolute path via `data_root` (config.yaml) or `CHAIAI_HOME`.
+Files generated in chats without a workspace are stored in `session-workdirs/<session_id>` under that root.
+Permanently deleting an archived chat without a workspace removes its managed files. Export any files you want to keep before confirming.
 Settings can move the entire data directory for you (copy → verify → repoint → old data goes to the recycle bin); restart afterwards. If you only set `data_root` by hand, old data stays put and the startup banner prints both locations.
 **Uninstalling does not delete data** — unless you explicitly tick "also delete the data directory".
 Upgrading means running the new installer over the old one; the data directory is untouched.

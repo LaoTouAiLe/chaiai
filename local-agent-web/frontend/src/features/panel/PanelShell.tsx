@@ -6,6 +6,8 @@ import { sameFilePath } from '../conversation/fileLinks'
 import type { TraceView as TraceViewModel } from '../../fixtures/types'
 import { Button } from '../../components/ui/Button'
 import { SearchField } from '../../components/ui/SearchField'
+import { ChevronLeft, ChevronRight, Close } from '../../components/icons'
+import { WorkbenchIcon, type WorkbenchIconName } from '../../components/WorkbenchIcon'
 import { FileDiff, FileRestoreControl } from '../code-changes/ChangesPanel'
 import { FileIcon } from './fileIcon'
 import { FileTree } from './FileTree'
@@ -40,16 +42,16 @@ function shellLabel(shell: string): string {
  * 之前一打开就落在"文件"，用户看不出这一栏还能干什么；现在先列能力：
  * 图标 + 名称 + 一句说明，点谁进谁。顶部留「+」回到这里。
  */
-const MENU: { id: Tab; label: string; hint: string; icon: string }[] = [
-  { id: 'files', label: '文件', hint: '浏览和预览任务文件', icon: 'M4 5h11l4 4v10H4z' },
-  { id: 'changes', label: '改动', hint: '本次会话改过的文件与前后对比', icon: 'M4 7h16M4 12h10M4 17h7' },
-  { id: 'steps', label: '步骤', hint: '查看这次会话执行到哪一步', icon: 'M5 7h14M5 12h14M5 17h9' },
+const MENU: { id: Tab; label: string; hint: string; icon: WorkbenchIconName }[] = [
+  { id: 'files', label: '文件', hint: '浏览和预览任务文件', icon: 'folder' },
+  { id: 'changes', label: '改动', hint: '本次会话改过的文件与前后对比', icon: 'changes' },
+  { id: 'steps', label: '步骤', hint: '查看这次会话执行到哪一步', icon: 'tasks' },
   // 侧边对话是**右栏里的一块面板**：主对话不动、不切走。
   // 之前做成"新建会话然后切过去"，用户的原话是「完全就不对」。
-  { id: 'sidechat', label: '侧边对话', hint: '基于当前上下文开启独立对话，不打断当前任务', icon: 'M4 5h16v11H9l-5 4z' },
+  { id: 'sidechat', label: '侧边对话', hint: '基于当前上下文开启独立对话，不打断当前任务', icon: 'chat' },
   // 终端：点一次开一个标签、一个终端（2026-10-28，不再逐次审批）。
-  { id: 'terminal', label: '终端', hint: '打开一个命令行，可多开标签', icon: 'M4 6h16v12H4zM8 10l2 2-2 2' },
-  { id: 'browser', label: '浏览器', hint: '浏览外网与预览本地项目', icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18' },
+  { id: 'terminal', label: '终端', hint: '打开一个命令行，可多开标签', icon: 'terminal' },
+  { id: 'browser', label: '浏览器', hint: '浏览外网与预览本地项目', icon: 'browser' },
 ]
 
 /**
@@ -137,6 +139,7 @@ function loadPanelState(sessionId: string | null): PersistedPanel | null {
 export function PanelShell({
   open = true,
   workspaceId,
+  filesRootId = workspaceId,
   sessionId,
   trace,
   onOpenStep,
@@ -145,6 +148,7 @@ export function PanelShell({
 }: {
   open?: boolean
   workspaceId: string | null
+  filesRootId?: string | null
   /** 当前会话：改动与任务两个标签都靠它收窄。 */
   sessionId: string | null
   /** 轨迹模型：步骤标签直接按它渲染，不再另取一份任务索引。 */
@@ -211,12 +215,9 @@ export function PanelShell({
    * 标签先渲染（"正在启动…"）再回填，避免点一下要等一次网络才出现东西。
    */
   async function startTerminal(tabId: string): Promise<void> {
-    if (!workspaceId) {
-      setTerminalIssues((previous) => ({ ...previous, [tabId]: '先选择一个工作区。' }))
-      return
-    }
+    if (filesRootId === null) return
     try {
-      const view = await requestTerminal(workspaceId)
+      const view = await requestTerminal(filesRootId)
       const terminalId = view.terminal_id
       if (terminalId == null) {
         setTerminalIssues((previous) => ({ ...previous, [tabId]: view.detail ?? '终端没有启动。' }))
@@ -405,9 +406,7 @@ export function PanelShell({
         <header className={styles.tabBar} data-panel-navigation>
           <button ref={homeRef} type="button" className={`${styles.homeButton} ${active === null ? styles.homeActive : ''}`}
             aria-label="工作面板首页" aria-pressed={active === null} title="工作面板首页" onClick={() => selectTab(null)}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
-            </svg>
+            <WorkbenchIcon name="grid" size={16} />
           </button>
           <div className={styles.tabViewport}>
           <div ref={tabStripRef} className={styles.tabStrip} role="tablist" aria-label="工作面板页签">
@@ -441,7 +440,7 @@ export function PanelShell({
                       selectTab(tabs[next].id)
                     }}
                   >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={entry.icon} /></svg>
+                    <WorkbenchIcon name={entry.icon} size={14} />
                     <span>{label}</span>
                   </button>
                   <button
@@ -451,9 +450,7 @@ export function PanelShell({
                     tabIndex={item.id === activeId ? 0 : -1}
                     onClick={() => closeTab(item.id)}
                   >
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6 6 18" />
-                    </svg>
+                    <Close size={10} />
                   </button>
                 </span>
               )
@@ -461,11 +458,11 @@ export function PanelShell({
           </div>
           {tabScroll.overflow ? <button type="button" className={`${styles.tabScroll} ${styles.tabScrollLeft}`} aria-disabled={!tabScroll.left}
             aria-label="向左滚动标签" title="向左滚动标签" onClick={() => { if (tabScroll.left) scrollTabs(-1) }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+            <ChevronLeft />
           </button> : null}
           {tabScroll.overflow ? <button type="button" className={styles.tabScroll} aria-disabled={!tabScroll.right}
             aria-label="向右滚动标签" title="向右滚动标签" onClick={() => { if (tabScroll.right) scrollTabs(1) }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+            <ChevronRight />
           </button> : null}
           </div>
           <Button
@@ -475,14 +472,10 @@ export function PanelShell({
             title="新建页签"
             onClick={() => selectTab(null)}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <WorkbenchIcon name="plus" size={14} />
           </Button>
           <Button variant="icon" size="sm" aria-label="关闭面板" title="关闭面板" onClick={requestClose}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
+            <Close size={16} />
           </Button>
         </header>
 
@@ -500,18 +493,19 @@ export function PanelShell({
                 className={styles.menuItem}
                 aria-label={item.label}
                 aria-describedby={`panel-menu-hint-${item.id}`}
-                disabled={item.id === 'sidechat' && sessionId === null}
+                disabled={(item.id === 'sidechat' && sessionId === null) || (item.id === 'terminal' && filesRootId === null)}
                 style={{ '--item-index': index } as React.CSSProperties}
                 onClick={() => openTab(item.id)}
               >
                 <span className={styles.menuIcon} aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d={item.icon} />
-                  </svg>
+                  <WorkbenchIcon name={item.icon} size={20} />
                 </span>
                 <span className={styles.menuText}>
-                  <span className={styles.menuLabel}>{item.label}</span>
-                  <span id={`panel-menu-hint-${item.id}`} className={styles.menuHint}>{item.id === 'sidechat' && sessionId === null ? '先打开一个主会话，再开启侧边对话' : item.hint}</span>
+                <span className={styles.menuLabel}>{item.label}</span>
+                  <span id={`panel-menu-hint-${item.id}`} className={styles.menuHint}>
+                    {item.id === 'terminal' && filesRootId?.startsWith('session:') ? '在此会话的文件目录打开受控终端'
+                      : item.id === 'sidechat' && sessionId === null ? '先打开一个主会话，再开启侧边对话' : item.hint}
+                  </span>
                 </span>
                 <svg className={styles.menuArrow} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
               </button>
@@ -531,7 +525,7 @@ export function PanelShell({
             </Suspense> : null}
             {active.kind === 'files' ? (
               <FilesTab
-                workspaceId={workspaceId}
+                workspaceId={filesRootId}
                 scope={active.scope ?? 'workspace'}
                 openFile={active.param}
                 onOpenFile={(path) => patchTab(active.id, path)}
@@ -561,7 +555,7 @@ export function PanelShell({
                 <p className={styles.hint}>{terminalIssues[active.id] ?? '正在启动终端…'}</p>
               ) : (
                 <Suspense fallback={<p>正在加载终端…</p>}>
-                  <TerminalPane key={`${workspaceId ?? ''}-${active.id}`} terminalId={active.param} />
+                  <TerminalPane key={`${filesRootId ?? ''}-${active.id}`} terminalId={active.param} />
                 </Suspense>
               )
             ) : null}
@@ -605,15 +599,16 @@ function FilesTab({ workspaceId, scope, openFile, onOpenFile }: {
 
   if (openFile !== null) {
     return (
-      <div className={styles.filesSplit} data-tree-open={treeOpen}>
+      <div className={styles.filesSplit} data-tree-open={treeOpen} data-has-tree={scope === 'workspace'} data-file-selected="true">
         {scope === 'workspace' ? <button className={styles.treeToggle} aria-label={treeOpen ? '收起文件树' : '展开文件树'} aria-expanded={treeOpen} onClick={() => setTreeOpen(value => !value)}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg></button> : null}
         <div className={styles.filesMain}>
           <PreviewPane key={`${scope}:${workspaceId}:${openFile}`} path={openFile} workspaceId={workspaceId} scope={scope}
+            narrowBack={scope === 'workspace'}
             onClose={() => onOpenFile(null)} />
         </div>
         {/* 附件预览不摆文件树（2026-10-30）：附件不在工作区里，树里永远点不到它，
             留着只是一块空白 + 一条误导的分隔条。 */}
-        {scope === 'attachments' || !treeOpen ? null : (
+        {scope === 'attachments' ? null : (
           <>
             <div className={styles.filesResizer} {...treeHandle} role="separator"
               aria-label="拖动调整文件树宽度" aria-orientation="vertical" />
@@ -638,7 +633,7 @@ function FilesTab({ workspaceId, scope, openFile, onOpenFile }: {
   }
 
   return (
-    <div className={styles.filesSplit} data-tree-open={treeOpen}>
+    <div className={styles.filesSplit} data-tree-open={treeOpen} data-has-tree={scope === 'workspace'} data-file-selected="false">
         {scope === 'workspace' ? <button className={styles.treeToggle} aria-label={treeOpen ? '收起文件树' : '展开文件树'} aria-expanded={treeOpen} onClick={() => setTreeOpen(value => !value)}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg></button> : null}
       <div className={styles.filesMain}>
         <div className={styles.filesEmpty}>
@@ -652,7 +647,7 @@ function FilesTab({ workspaceId, scope, openFile, onOpenFile }: {
           <p className={styles.filesEmptyHint}>从文件树中选择文件即可在此处预览</p>
         </div>
       </div>
-      {treeOpen ? <>
+      {scope === 'workspace' ? <>
       <div className={styles.filesResizer} {...treeHandle} role="separator"
         aria-label="拖动调整文件树宽度" aria-orientation="vertical" />
       <FileTreeSide

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-agent-web"
-version = "0.3.1"
+version = "0.4.0"
 description = "Local learning-oriented web Agent"
 readme = "README.md"
 license = "MIT"
@@ -143,6 +143,15 @@ module = [
   # 输入输出都是原始类型；为它装 types-qrcode（并不存在）不值得。
   "qrcode",
   "qrcode.*",
+  # 表格预览（2026-11-23）：openpyxl 不自带类型存根，而 `types-openpyxl` 会把一个只在 mypy
+  # 时才需要的包写进锁文件；`document_preview.py` 只用了 `load_workbook` 与 sheet 迭代，
+  # 输入输出都是原始类型，按 Any 处理即可。
+  "openpyxl",
+  "openpyxl.*",
+  # 桌面壳（2026-11-23）：pywebview 在 `desktop` 可选组里，默认不装；`desktop_window.py`
+  # 在 `window_available()` 内部做延迟导入并吞掉所有异常——与 chromadb / fastembed 同一口径。
+  "webview",
+  "webview.*",
 ]
 follow_imports = "skip"
 ignore_missing_imports = true

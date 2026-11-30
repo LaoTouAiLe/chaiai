@@ -508,7 +508,7 @@ def edit_file_content(
     }
     # 先解析目标：越界（WorkspaceBoundaryError）、敏感文件与受保护目标（SecurityError）
     # 必须在看审批之前就失败闭合；判定、指纹与执行三处都用这一个规范化路径（架构 §1.5）。
-    resolved = policy.resolve_writable_file(path)
+    resolved = policy.resolve_writable_file(path, action=("edit_file", arguments))
     decision = policy.classify_tool("edit_file", arguments)
     # 大范围修改属于强制审批动作：只有持有效人工批准（同一次调用 + 指纹一致）才执行
     granted = policy.is_granted(action_fingerprint("edit_file", arguments, policy=policy))
@@ -656,7 +656,7 @@ def write_file_content(
     """
     arguments = {"path": path, "content": content, "overwrite": overwrite}
     # 先解析目标：越界、敏感文件与受保护目标在看审批之前失败闭合（架构 §1.5）
-    resolved = policy.resolve_writable_path(path)
+    resolved = policy.resolve_writable_path(path, action=("write_file", arguments))
     decision = policy.classify_tool("write_file", arguments)
     # 覆盖已有文件需要有效人工批准；目录写授权与只读档另由执行后端复核
     granted = policy.is_granted(action_fingerprint("write_file", arguments, policy=policy))

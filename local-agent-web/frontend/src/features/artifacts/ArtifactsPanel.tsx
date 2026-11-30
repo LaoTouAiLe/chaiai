@@ -7,6 +7,7 @@ import { getArtifacts } from '../../api/client'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { WorkbenchIcon } from '../../components/WorkbenchIcon'
 import styles from './ArtifactsPanel.module.css'
 
 const KIND_LABEL: Record<ArtifactKind, string> = { image: '图片', file: '文件', link: '链接' }
@@ -137,7 +138,7 @@ export function ArtifactsPanel({
               // 外链图片直接用 img 预览；本地附件没有内容端点，退化成文件名按钮。
               <img className={styles.thumb} src={entry.location} alt="" loading="lazy" />
             ) : (
-              <span className={styles.kindIcon} aria-hidden="true">{entry.kind === 'image' ? '▣' : entry.kind === 'link' ? '↗' : '▤'}</span>
+              <span className={styles.kindIcon}><WorkbenchIcon name={entry.kind} size={20} /></span>
             )}
             <div className={styles.body}>
               <div className={styles.titleRow}>

@@ -92,6 +92,7 @@ def session_changes(service: Any, session_id: str) -> SessionChangesView:
                 last_at=op.created_at,
                 has_baseline=bool(info is not None and info.has_baseline),
                 unavailable_reason=None if info is None else info.unavailable_reason,
+                outside_workspace=Path(op.path).is_absolute(),
             )
         turns.append(TurnChangesView(
             run_id=run_id,

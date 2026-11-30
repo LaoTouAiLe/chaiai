@@ -17,7 +17,7 @@ interface NavigationRailProps {
 /** App actions live in a narrow rail, independent of the conversation list. */
 export function NavigationRail({ activePage, collapsed, pendingTasks, onNewSession, onOpenConversation, onOpenSettings, onToggleCollapse, pages }: NavigationRailProps) {
   return <div className={styles.rail} data-collapsed={collapsed}>
-    <div className={styles.brand}><img src="/chaiai.svg" width="26" height="26" alt="chaiai" /></div>
+    <div className={styles.brand}><img src="/chaiai.svg" width="30" height="30" alt="chaiai" /></div>
     {collapsed ? <>
       <button type="button" className={styles.utility} data-sidebar-toggle aria-label="展开侧边栏" title="展开侧边栏" aria-expanded={false} onClick={onToggleCollapse}><WorkbenchIcon name="expand" size={18} /></button>
       <button type="button" className={styles.utility} aria-label="新建会话" title="新建会话" onClick={onNewSession}><WorkbenchIcon name="plus" size={18} /></button>

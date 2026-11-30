@@ -30,7 +30,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
-def isolate_data_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def isolate_data_root(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """每个用例一个独立数据根（2026-10-26）。
 
     数据根默认落在平台标准目录（Windows 是 ``%LOCALAPPDATA%/chaiai``）。不隔离的话，跑测试
@@ -45,7 +49,13 @@ def isolate_data_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CHAIAI_HOME", str(tmp_path / "data-root"))
     # 数据根的**指针文件**固定落在平台默认目录（不受 CHAIAI_HOME 影响），所以这里也要隔离：
     # 否则「数据位置」那几条用例会改到本机真实的 `%LOCALAPPDATA%\chaiai\data-root.txt`。
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))
+    #
+    # 这个目录**不能放进 tmp_path**（2026-11-23）：Windows 自己在 `%LOCALAPPDATA%` 下建
+    # `Microsoft\Windows\Caches`（进程里第一次碰 shell API 时），于是用例的临时目录会凭空多出
+    # 一项，`assert [p.name for p in tmp_path.iterdir()] == [...]` 这类"没有残留"的断言被它顶掉。
+    # 实测命中过 `test_database_maintenance` 与 `test_file_system_sandbox`，且**取决于是哪个用例
+    # 先触到 shell API**——同一份代码时红时绿。放到 tmp_path 的兄弟目录就一劳永逸。
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("localappdata")))
     monkeypatch.chdir(tmp_path)
 
 

@@ -33,6 +33,7 @@ from local_agent.graph.state import (
 )
 from local_agent.memory.summarizer import SUMMARIZE_INSTRUCTION
 from local_agent.persistence import checkpoint, migrations
+from local_agent.persistence.conversation_store import ConversationTurn
 from local_agent.persistence.session_store import (
     ADOPTED_TITLE,
     AUTO_TITLE_CHARS,
@@ -1868,6 +1869,81 @@ def test_new_session_has_own_thread_id_and_switches_active(tmp_path: Path) -> No
     assert switched.is_active
     stored_second = store.get(second.session_id)
     assert stored_second is not None and stored_second.is_active is False
+
+
+def test_opening_a_session_does_not_reorder_the_sidebar(tmp_path: Path) -> None:
+    """点开会话不改变侧栏顺序（2026-11-23）。
+
+    排序键是**最后一轮对话的提交时间**（一轮都没有时退回创建时间），不是
+    ``sessions.updated_at``。原先按 ``updated_at`` 排，而 ``switch()`` 会推进它——
+    于是点一下侧栏那条旧会话就跳到最前面：一句话都没说，顺序却变了。
+    """
+    connection = sqlite3.connect(":memory:")
+    migrations.apply_migrations(connection)
+    store = SessionStore(connection, workspace_root=tmp_path)
+
+    older = store.create()
+    newer = store.create()  # 后建的这条是当前会话
+    # 钉住创建时间，不依赖机器时钟精度：newer 更晚，所以它在最前面。
+    connection.execute(
+        "UPDATE sessions SET created_at = ? WHERE session_id = ?",
+        ("2026-01-01T00:00:00+00:00", older.session_id),
+    )
+    connection.execute(
+        "UPDATE sessions SET created_at = ? WHERE session_id = ?",
+        ("2026-02-01T00:00:00+00:00", newer.session_id),
+    )
+    connection.commit()
+    before = [item.session_id for item in store.list_sessions()]
+    assert before == [newer.session_id, older.session_id]
+
+    # 点开旧的那条：它成为当前会话，但列表顺序必须原样不动。
+    # 旧实现会在这里把它顶到第一位（因为它刚被"活动"过）。
+    switched = store.switch(older.session_id)
+
+    assert switched.is_active
+    assert [item.session_id for item in store.list_sessions()] == before
+
+
+def test_a_new_turn_moves_the_session_to_the_top(tmp_path: Path) -> None:
+    """侧栏顺序由**最后一轮对话**决定：聊一轮才重排（2026-11-23）。
+
+    与 :func:`test_opening_a_session_does_not_reorder_the_sidebar` 配对——那条守"点开不动"，
+    这条守"聊了才动"。两条合起来才是完整口径，只测一半很容易退回"按 updated_at 排"。
+    """
+    connection = sqlite3.connect(":memory:")
+    migrations.apply_migrations(connection)
+    store = SessionStore(connection, workspace_root=tmp_path)
+
+    older = store.create()
+    newer = store.create()
+    # 一轮都没有时按创建时间排：newer 在前。
+    connection.execute(
+        "UPDATE sessions SET created_at = ? WHERE session_id = ?",
+        ("2026-01-01T00:00:00+00:00", older.session_id),
+    )
+    connection.execute(
+        "UPDATE sessions SET created_at = ? WHERE session_id = ?",
+        ("2026-02-01T00:00:00+00:00", newer.session_id),
+    )
+    connection.commit()
+    assert [item.session_id for item in store.list_sessions()] == [
+        newer.session_id, older.session_id,
+    ]
+
+    # 给 old 补一轮（提交时间晚于 newer 的创建时间）：它因此排到最前。
+    store.conversations.initialize(
+        older.session_id,
+        [ConversationTurn(
+            turn_id="t1", parent_turn_id=None, origin_branch_id="main", run_id=None,
+            question="问一句", answer_text="答一句", state="completed",
+            submitted_at="2026-03-01T00:00:00+00:00", checkpoint_id=None, ordinal=1,
+        )],
+        None,
+    )
+
+    order = [item.session_id for item in store.list_sessions()]
+    assert order[0] == older.session_id
 
 
 def test_workspace_switching_binds_one_session_per_workspace(tmp_path: Path) -> None:

@@ -21,7 +21,8 @@ const changedPaths = ['README.md', 'src/main.ts', 'docs/generated.txt']
 const changes: components['schemas']['SessionChangesView'] = {
   session_id: snapshot.session_id, total_files: 3, additions: 3, deletions: 3,
   turns: [{ run_id: 'change-run', started_at: snapshot.created_at, files: changedPaths.map(path => ({
-    path, kind: 'modify', additions: 1, deletions: 1, edits: 1, last_at: snapshot.created_at, has_baseline: true,
+    path, kind: 'modify', additions: 1, deletions: 1, edits: 1, last_at: snapshot.created_at,
+    has_baseline: true, outside_workspace: false,
   })) }], unrecorded: [],
 }
 

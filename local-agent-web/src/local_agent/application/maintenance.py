@@ -208,7 +208,9 @@ class MemoryMaintenance:
         else:
             # 全 0 是常态（库里没有该淘汰的行），用 debug 免得每 6 小时刷一条 info。
             logger.debug("记忆维护完成：本轮无需淘汰")
-        if consolidation is not None and getattr(consolidation, "promoted", 0):
+        # 默认值写 `False` 而不是 `0`：typeshed 为 `getattr` 的 `default: bool` 单开了一个重载
+        # （双向推断用），传 `0` 时 mypy 会判成"int 不是 bool"。这里只问"有没有"，两者等价。
+        if consolidation is not None and getattr(consolidation, "promoted", False):
             logger.info(
                 "记忆巩固完成：新增长期事实 %d 条（丢弃 %d 条）",
                 consolidation.promoted,

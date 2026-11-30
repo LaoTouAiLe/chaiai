@@ -190,6 +190,80 @@ def _create_session(client: TestClient, *, title: str = "会话") -> str:
     return str(response.json()["session_id"])
 
 
+def test_standalone_session_reads_absolute_file_and_publishes_its_own_files(
+    open_api: OpenApi, tmp_path: Path,
+) -> None:
+    source = tmp_path / "input.txt"
+    source.write_text("这是用户指定的输入", encoding="utf-8")
+    client, runtime = open_api(decision="tool", reply="已完成", tool_calls=[
+        {"name": "read_file", "args": {"path": str(source)}, "id": "read-external"},
+        {"name": "write_file", "args": {"path": "report.txt", "content": "会话产物"}, "id": "write-report"},
+    ])
+    response = client.post("/api/sessions", json={"workspace_id": None})
+    assert response.status_code == 200, response.text
+    session = response.json()
+    assert session["workspace"] is None
+    sid = session["session_id"]
+    assert client.get("/api/workspaces").json() == []
+    assert _submit(client, sid, "读取并生成报告", "report").json()["status"] == "completed"
+    snapshot = client.get(f"/api/sessions/{sid}").json()
+    assert snapshot["workspace"] is None
+    assert "这是用户指定的输入" in str(snapshot["messages"])
+    record = runtime.database.sessions.get(sid)
+    assert record is not None
+    report = Path(record.workspace_root) / "report.txt"
+    assert report.read_text(encoding="utf-8") == "会话产物"
+    assert not (runtime.service._workspace_root / report.name).exists()
+
+    endpoint = "/api/data-center/artifacts/preview"
+    preview = client.get(endpoint, params={"workspace_id": f"session:{sid}", "path": report.name})
+    assert preview.status_code == 200
+    assert "会话产物" in preview.text
+    second = client.post("/api/sessions", json={"workspace_id": None}).json()["session_id"]
+    assert client.get(endpoint, params={"workspace_id": f"session:{second}", "path": str(report)}).status_code == 403
+    assert client.post("/api/sessions", json={"workspace_id": f"session:{sid}"}).status_code == 404
+
+
+def test_standalone_external_write_approval_is_limited_to_the_requested_file(
+    open_api: OpenApi, tmp_path: Path,
+) -> None:
+    target = tmp_path / "export.txt"
+    other = tmp_path / "another.txt"
+    client, _runtime = open_api(decision="tool", reply="已完成", tool_calls_by_input={
+        "导出": [{"name": "write_file", "args": {"path": str(target), "content": "导出"}, "id": "export"}],
+        "再导出": [{"name": "write_file", "args": {"path": str(other), "content": "第二份"}, "id": "other"}],
+    })
+    sid = client.post("/api/sessions", json={"workspace_id": None}).json()["session_id"]
+    assert _submit(client, sid, "导出", "export-turn").json()["status"] == "awaiting_approval"
+    assert not target.exists()
+    approval = client.get(f"/api/sessions/{sid}").json()["approval"]
+    response = client.post(f"/api/sessions/{sid}/approvals/{approval['approval_id']}", json={
+        "decision": "approve", "client_request_id": "approve-export",
+    })
+    assert response.status_code == 200, response.text
+    assert target.read_text(encoding="utf-8") == "导出"
+    assert _submit(client, sid, "再导出", "another-turn").json()["status"] == "awaiting_approval"
+    assert not other.exists()
+
+
+def test_standalone_download_approval_shows_external_target(open_api: OpenApi, tmp_path: Path) -> None:
+    target = tmp_path / "export.txt"
+    target.write_text("original", encoding="utf-8")
+    client, _ = open_api(decision="tool", tool_calls=[{
+        "name": "download_file", "id": "external-download",
+        "args": {"url": "https://example.test/report.txt", "path": str(target), "overwrite": True},
+    }])
+    sid = client.post("/api/sessions", json={"workspace_id": None}).json()["session_id"]
+    result = _submit(client, sid, "下载并覆盖导出文件", "download-turn")
+    assert result.json()["status"] == "awaiting_approval"
+    approval = client.get(f"/api/sessions/{sid}").json()["approval"]
+    assert approval["tool_name"] == "download_file"
+    assert approval["target"] == target.as_posix()
+    assert approval["outside_workspace"] is True
+    assert "允许覆盖已有文件" in approval["impact_summary"]
+    assert target.read_text(encoding="utf-8") == "original"
+
+
 def test_switch_mode_keeps_session_and_checks_busy_conflict(api: tuple[TestClient, ApiRuntime]) -> None:
     client, runtime = api
     sid = _create_session(client)
@@ -282,6 +356,30 @@ def test_cron_http_lifecycle_uses_default_database_rows(
     assert client.get("/api/cron/jobs").json()["jobs"] == []
     assert client.get(f"{url}/runs").status_code == 404
     assert runtime.service._cron._connection.row_factory is None
+
+
+def test_cron_scheduler_reports_why_it_is_not_running(
+    tmp_path: Path, app_config: AppConfig, model_factory: ModelFactory,
+) -> None:
+    """没有单实例锁时不启动调度器，并把这个原因随任务列表告诉页面（2026-11-24）。
+
+    用真实 lifespan 跑一遍：只断言服务层会拒绝，测不出"页面拿到的字段是不是这条原因"。
+    """
+    runtime = open_runtime(
+        _config(tmp_path, app_config), base_dir=tmp_path,
+        model=model_factory(decision="chat", reply="好"), instance_lock=False,
+    )
+    try:
+        with TestClient(
+            create_app(runtime), base_url=LOCAL_BASE_URL, client=("testclient", 50000)
+        ) as client:
+            view = client.get("/api/cron/jobs").json()
+            assert view["scheduler_running"] is False
+            assert "单实例锁" in (view["scheduler_blocked_reason"] or "")
+            assert view["scheduler_stale"] is False
+            assert view["last_tick_at"] is None
+    finally:
+        runtime.close()
 
 
 def test_conversation_map_http_fork_detail_switch_and_arrange(api: tuple[TestClient, ApiRuntime]) -> None:
@@ -444,6 +542,41 @@ def test_restore_endpoint_writes_the_file_back(api: tuple[TestClient, ApiRuntime
     assert target.read_bytes() == b"before\n"
     # 返回的视图就是刷新后的总览：前端直接换缓存，不用自己推算。
     assert body["changes"]["turns"][0]["run_id"] == "r1"
+
+
+def test_mixed_changes_flag_external_files_and_restore_only_workspace_files(
+    api: tuple[TestClient, ApiRuntime], tmp_path: Path,
+) -> None:
+    import hashlib
+
+    client, runtime = api
+    sid = client.post("/api/sessions", json={"workspace_id": None}).json()["session_id"]
+    session = runtime.database.sessions.get(sid)
+    target = tmp_path / "external-report.txt"
+    target.write_bytes(b"before")
+    ledger = runtime.service._change_ledger(session)
+    ledger.bind_run("external")
+    ledger.capture(target)
+    target.write_bytes(b"after")
+    ledger.record(tool="write_file", resolved=target, kind="modify",
+                  after_sha256=hashlib.sha256(b"after").hexdigest())
+    local = Path(session.workspace_root) / "local-report.txt"
+    local.parent.mkdir(parents=True)
+    ledger.capture(local)
+    local.write_bytes(b"generated")
+    ledger.record(tool="write_file", resolved=local, kind="create",
+                  after_sha256=hashlib.sha256(b"generated").hexdigest())
+    summary = client.get(f"/api/sessions/{sid}/changes").json()
+    assert {item["path"]: item["outside_workspace"] for item in summary["turns"][0]["files"]} == {
+        target.as_posix(): True, local.name: False,
+    }
+    response = client.post(
+        f"/api/sessions/{sid}/changes/restore", json={"scope": "turn", "run_id": "external"}
+    )
+    assert response.status_code == 200, response.text
+    assert [item["path"] for item in response.json()["restored"]] == [local.name]
+    assert [item["path"] for item in response.json()["skipped"]] == [target.as_posix()]
+    assert not local.exists() and target.read_bytes() == b"after"
 
 
 def test_web_search_preferences_and_credential_are_settings_backed(

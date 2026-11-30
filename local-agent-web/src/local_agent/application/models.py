@@ -640,6 +640,7 @@ class FileChangeSummaryView(_Dto):
     #: 有没有可对比的"改前内容"。``False`` 时 `unavailable_reason` 说明为什么（新建/二进制/超大）。
     has_baseline: bool
     unavailable_reason: str | None = None
+    outside_workspace: bool = False
 
 
 class TurnChangesView(_Dto):
@@ -1408,7 +1409,7 @@ class SessionSnapshot(_Dto):
     schema_version: int = SCHEMA_VERSION
     snapshot_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
-    workspace: WorkspaceRef
+    workspace: WorkspaceRef | None
     title: str
     branch_id: str = "main"
     branch_title: str = "原讨论"
@@ -1509,7 +1510,7 @@ class SessionSummaryView(_Dto):
     session_id: str = Field(min_length=1)
     thread_id: str = Field(default="（未记录）", min_length=1, exclude=True)
     title: str
-    workspace: WorkspaceRef
+    workspace: WorkspaceRef | None
     mode: Literal["chat", "agent"] = "agent"
     #: 是否是"当前打开的会话"（`sessions.status='active'` 全库唯一）。
     is_active: bool = False
@@ -1585,7 +1586,7 @@ class TaskView(_Dto):
     session_id: str = Field(min_length=1)
     #: 会话标题：任务中心靠它让用户认出"这是哪个会话在跑"，而不是显示内部标识。
     session_title: str
-    workspace: WorkspaceRef
+    workspace: WorkspaceRef | None
     state: JobState
     #: 服务端写好的用户可读说明（失败 / 取消 / 需核对的原因）；没有就是 `None`。
     detail: str | None = None

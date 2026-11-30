@@ -58,6 +58,7 @@ from local_agent.application import (
     session_export,
     side_chat,
     storage_service,
+    task_views,
     workspace_view,
 )
 from local_agent.application import cron as cron_module
@@ -214,11 +215,7 @@ from local_agent.persistence.conversation_store import ConversationTurn
 from local_agent.persistence.cron_store import CronStore
 from local_agent.persistence.job_store import (
     JOB_STATE_CANCELLED,
-    JOB_STATE_NEEDS_REVIEW,
     JOB_STATE_QUEUED,
-    JOB_STATE_WAITING_USER,
-    JOB_STATES,
-    TERMINAL_JOB_STATES,
 )
 from local_agent.persistence.request_ledger import (
     OPERATION_SUBMIT,
@@ -1058,7 +1055,7 @@ class ApplicationService:
         路径边界与预览同一条：``resolve()`` 之后必须仍在工作区根之下。这里的"执行"只是
         启动用户自己的程序，**不执行被预览的内容**，也不接受任何命令参数——参数来自服务端目录。
         """
-        root = Path(self._path_for_workspace_id(workspace_id) if workspace_id
+        root = Path(self._path_for_file_root(workspace_id) if workspace_id
                     else self._workspace_root).resolve()
         candidate = Path(path)
         target = (candidate if candidate.is_absolute() else root / candidate).resolve()
@@ -1192,8 +1189,11 @@ class ApplicationService:
 
     # ---- 定时任务（§21.5，2026-10-22 J2）--------------------------------
     def get_cron_jobs(self) -> CronJobsView:
-        running = bool(getattr(self.cron_scheduler, "running", False))
-        return cron_module.list_jobs(self, scheduler_running=running)
+        scheduler = self.cron_scheduler
+        return cron_module.list_jobs(
+            self,
+            scheduler=scheduler if isinstance(scheduler, cron_module.CronScheduler) else None,
+        )
 
     def create_cron_job(self, *, name: str, prompt: str, schedule: str,
                         workspace_id: str | None = None, mode: str = "agent") -> CronJobView:
@@ -1350,46 +1350,8 @@ class ApplicationService:
         include_finished: bool = True,
         limit: int = 50,
     ) -> TaskCenterView:
-        """任务中心的一页（架构 §17.6，v0.6 T62）：**只读**索引，不读任何会话的 Checkpoint。
-
-        数据来源只有两处：会话索引（工作区 ↔ 会话、标题）与任务索引（状态与时间戳）。
-        "任务在等什么"由页面按状态推导（§17.6 的闭集），服务端不猜、也不引入第二个真源。
-
-        两条口径写在这里，避免被当成 bug：
-
-        - **已归档会话的任务不进列表**——归档就是"离开视线"（归档时若还有待审批会被 §15.2 拒绝）。
-        - `counts` / `pending_count` 在**全量结果**上算，只有 `tasks` 受 `limit` 截断。
-        """
-        jobs = self._jobs
-        empty = dict.fromkeys(JOB_STATES, 0)
-        if jobs is None:
-            return TaskCenterView(tasks=[], counts=empty, pending_count=0)
-        root = self._root_of(None, workspace_id)
-        sessions = self._sqlite_access(
-            partial(self._sessions.list_sessions, workspace_root=root, archived=False)
-        )
-        by_id = {session.session_id: session for session in sessions}
-        # **不要**包在 `_sqlite_access` 里：任务索引与 Checkpoint 共用同一把**不可重入**的
-        # `threading.Lock`，JobStore 的每个公开方法已经在锁内执行——再套一层会直接死锁（T58 的实证）。
-        rows = jobs.list_for_sessions(list(by_id))
-        counts = dict(empty)
-        refs: dict[str, WorkspaceRef] = {}
-        visible: list[TaskView] = []
-        for job in rows:  # 已按登记时间倒序
-            counts[job.state] = counts.get(job.state, 0) + 1
-            session = by_id.get(job.session_id)
-            if session is None:  # 归档 / 删除竞态：跳过，不伪造标题
-                continue
-            if not include_finished and job.state in TERMINAL_JOB_STATES:
-                continue
-            ref = refs.get(session.workspace_root)
-            if ref is None:
-                ref = refs[session.workspace_root] = self._workspace_ref(session)
-            visible.append(self._task_view(job, session, ref))
-        return TaskCenterView(
-            tasks=visible[:limit],
-            counts=counts,
-            pending_count=counts[JOB_STATE_WAITING_USER] + counts[JOB_STATE_NEEDS_REVIEW],
+        return task_views.list_tasks(
+            self, workspace_id=workspace_id, include_finished=include_finished, limit=limit,
         )
 
     def model_configured(self) -> bool:
@@ -1467,6 +1429,7 @@ class ApplicationService:
         activate: bool = True,
         parent_session_id: str | None = None,
         origin_turn_id: str | None = None,
+        workspace_bound: bool = True,
     ) -> SessionSummaryView:
         """新建会话并切换过去；`workspace_root` 与 `workspace_id` 二选一。
 
@@ -1479,7 +1442,8 @@ class ApplicationService:
             session = self._sqlite_access(
                 partial(self._sessions.create, title=title, workspace_root=root, mode=mode,
                         kind=kind, activate=activate,
-                        parent_session_id=parent_session_id, origin_turn_id=origin_turn_id)
+                        parent_session_id=parent_session_id, origin_turn_id=origin_turn_id,
+                        workspace_bound=workspace_bound)
             )
         return self._summary(session)
 
@@ -1562,9 +1526,13 @@ class ApplicationService:
         会话与工作区一对一绑定，所以这里**不改写**已有会话的 `workspace_root`（§10.6）；
         「切工作区」= 切会话。
         """
+        root = workspace_root.resolve()
+        scratch_root = self._sessions.scratch_root
+        if scratch_root is not None and (root == scratch_root or scratch_root in root.parents):
+            raise ValueError("会话文件目录由应用管理，请选择其他工作区。")
         with self._catalog_lock:
             session = self._sqlite_access(
-                partial(self._sessions.switch_workspace, Path(workspace_root), title=title)
+                partial(self._sessions.switch_workspace, root, title=title)
             )
         return self._summary(session)
 
@@ -1700,8 +1668,8 @@ class ApplicationService:
                             child_threads.extend(
                                 f"{job.run_id}:child:{index}" for index in (1, 2, 3)
                             )
-            # 幂等清理：目录不存在即完成。任一步失败都保留所有会话索引供重试。
             for target in targets:
+                workspace_view.delete_session_files(self, target)
                 if self._attachments is not None:
                     self._attachments.delete_session(target.session_id)
                 ledger = self._change_ledger(target)
@@ -1785,6 +1753,14 @@ class ApplicationService:
         if workspace_id is not None:
             return self._path_for_workspace_id(workspace_id)
         return workspace_root
+
+    def _path_for_file_root(self, root_id: str) -> Path:
+        if not root_id.startswith("session:"):
+            return self._path_for_workspace_id(root_id)
+        session = self._session_or_raise(root_id.removeprefix("session:"), allow_archived=True)
+        if session.workspace_bound:
+            raise app_errors.workspace_not_found(workspace_id=root_id, occurred_at=_now())
+        return workspace_view.session_files_root(session)
 
     def get_session_snapshot(self, session_id: str) -> SessionSnapshot:
         """只读快照：不跑图、不写 State、不改数据库业务状态。"""
@@ -3725,18 +3701,20 @@ class ApplicationService:
         # 能力。少了这一步，"页面里能开关"就只是改显示——真正决定绑哪些工具的是
         # `build_runtime_context` 里的 `agent_switches`（§16.1）。
         agent_switches = self.capability_switches()
+        if not session.workspace_bound:
+            agent_switches = {**agent_switches, "git_read": False, "git_write": False}
         choices: dict[str, dict[str, Any]] = (
             {} if selected is None else {selected.name: selected.request.model_dump(mode="json")})
         return builder.build_runtime_context(
             app_config=config,
             model_adapter=env.model,
-            workspace_root=Path(session.workspace_root), session_kind=session.kind,
+            workspace_root=workspace_view.session_files_root(session, create=True), session_kind=session.kind,
             session_scope=f"{self._tool_namespace}:{session.session_id}",
             provider_name=env.provider_name,
             model_capabilities=env.capabilities,
             # 档位与授权**每一轮现取**（"保存即生效、作用于下一轮"，T29A 口径）：用户刚在
             # 「设置 → 权限」里改完，下一次运行就该按新档位判定。
-            external_policy=self.external_paths_policy(),
+            external_policy=self._session_external_policy(session),
             # 能力开关同样每一轮现取（§16.1）：决定"这次绑哪些工具给模型"的就是它。
             agent_switches=agent_switches,
             # 用户禁用的技能同样每一轮现取（技能管理页，2026-10-16）：清单与技能工具都照它过滤。
@@ -3783,6 +3761,12 @@ class ApplicationService:
         if self._permissions is None:
             return None
         return self._sqlite_access(self._permissions.policy)
+
+    def _session_external_policy(self, session: Session) -> ExternalPathPolicy:
+        policy = self.external_paths_policy() or ExternalPathPolicy(
+            mode=self._app_config.workspace.external_paths.mode,
+        )
+        return replace(policy, standalone=not session.workspace_bound, private_root=self._sessions.scratch_root)
 
     def _run_env(
         self, session: Session, binding: ModelBinding | None, *, for_resume: bool = False
@@ -3962,10 +3946,10 @@ class ApplicationService:
             or workspace.name,
         )
 
-    def _workspace_ref(self, session: Session) -> WorkspaceRef:
-        return self._ref_for(Path(session.workspace_root))
+    def _workspace_ref(self, session: Session) -> WorkspaceRef | None:
+        return self._ref_for(Path(session.workspace_root)) if session.workspace_bound else None
 
-    def _task_view(self, job: Job, session: Session, workspace: WorkspaceRef) -> TaskView:
+    def _task_view(self, job: Job, session: Session, workspace: WorkspaceRef | None) -> TaskView:
         """把索引里的一行任务 + 它的会话投影成任务中心的一行（§17.6）。
 
         时间戳解析失败（旧行 / 手改过的库）时**如实留空**，不拿当前时间顶替——那会让页面显示一个
@@ -4186,12 +4170,11 @@ class ApplicationService:
         )
 
     def _summary(self, session: Session) -> SessionSummaryView:
-        workspace = Path(session.workspace_root)
         return SessionSummaryView(
             session_id=session.session_id,
             thread_id=session.thread_id,
             title=session.title,
-            workspace=self._ref_for(workspace),
+            workspace=self._workspace_ref(session),
             # `Session.mode` 来自存储层，类型上是自由字符串（旧库或手工改过的值都可能出现），而 DTO
             # 只认 "chat" / "agent"。这里**显式收敛**，不用 `cast` 骗过类型检查：真出现第三种值时，
             # 页面按 Agent 显示，而不是让一句类型谎话把数据问题藏起来（收敛到 Agent 而不是闲聊，

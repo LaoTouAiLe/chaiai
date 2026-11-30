@@ -19,7 +19,8 @@ import { ContextMeter, MeterPanel } from './ContextMeter'
 import { quotePreview } from '../features/conversation/quote'
 import type { QueuedMessage } from '../stores/outbox'
 import { EMPTY_ATTACHMENT_DRAFT, useAttachmentDrafts } from '../stores/attachments'
-import { Doc, ImagePlus } from './icons'
+import { ChevronDown, Doc, Pencil } from './icons'
+import { WorkbenchIcon } from './WorkbenchIcon'
 import { searchWorkspaceFiles } from '../api/client'
 import styles from './Composer.module.css'
 
@@ -467,7 +468,7 @@ export function Composer({ mode = 'agent', session, plan, meter, takeover, model
                         setEditError(null)
                         editingChange.current?.(true)
                       }}>
-                      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3 3 3M3 10l7-7a2.1 2.1 0 0 1 3 3l-7 7-4 1z" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+                      <Pencil />
                     </button>
                     <button
                       type="button"
@@ -749,7 +750,7 @@ export function Composer({ mode = 'agent', session, plan, meter, takeover, model
                   aria-label={actions?.onToggleModelMenu === undefined ? undefined : '选择会话模型'}
                   title={session.modelLabel || '选择模型'}
                 >
-                  <span>{actions !== undefined && session.modelLabel === '' ? '选择模型' : session.modelLabel}</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  <span>{actions !== undefined && session.modelLabel === '' ? '选择模型' : session.modelLabel}</span><ChevronDown />
                 </button>
                 {/* 计量器与发送是一个整体：窄窗整组折到第二行，而不是把发送挤出视口。 */}
                 <div className={styles.right}>
@@ -764,7 +765,7 @@ export function Composer({ mode = 'agent', session, plan, meter, takeover, model
                     aria-label={attachBusy ? '正在上传附件' : '添加附件'}
                     title={attachBusy ? `正在上传 ${uploading}…` : '添加图片或文档（每条最多 5 份文档，单份不超过 50 MB；图片也可直接粘贴）'}
                   >
-                    {attachBusy ? <span className={styles.attachSpinner} aria-hidden="true" /> : <ImagePlus />}
+                    {attachBusy ? <span className={styles.attachSpinner} aria-hidden="true" /> : <WorkbenchIcon name="attachment" size={17} />}
                   </button>
                   <input
                     ref={fileInput}
@@ -795,9 +796,7 @@ export function Composer({ mode = 'agent', session, plan, meter, takeover, model
                       aria-label="停止生成"
                       title="停止这一轮：已经执行的工具不会回滚；本轮收敛后即可发送下一条。"
                     >
-                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-                        <rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" />
-                      </svg>
+                      <WorkbenchIcon name="stop" size={16} />
                     </button>
                   ) : (
                     <button
@@ -811,16 +810,7 @@ export function Composer({ mode = 'agent', session, plan, meter, takeover, model
                       aria-label="发送消息"
                       aria-describedby={sendBlockedReason === null ? undefined : 'composer-send-blocked'}
                     >
-                      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
-                        <path
-                          d="M7 11.5V3M7 3 3.4 6.6M7 3l3.6 3.6"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
+                      <WorkbenchIcon name="send" />
                     </button>
                   )}
                 </div>

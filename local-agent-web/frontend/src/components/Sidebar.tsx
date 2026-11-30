@@ -35,7 +35,7 @@ export interface SidebarManagement {
   exportSession: (id: string, format: 'markdown' | 'json') => Promise<void>
   archivedOpen: boolean
   onToggleArchived: () => void
-  archivedSessions: readonly { id: string; title: string }[]
+  archivedSessions: readonly { id: string; title: string; hasSessionFiles?: boolean }[]
   archivedLoading: boolean
   archivedError: string | null
 }
@@ -73,6 +73,7 @@ export interface SidebarActions {
   onAddWorkspace: () => void
   onSelectSession: (sessionId: string) => void
   onNewSession: () => void
+  onNewWorkspaceSession?: (workspaceId: string) => void
   onOpenConversation?: () => void
   onOpenSettings: () => void
   onOpenDataCenter?: () => void
@@ -256,7 +257,11 @@ export function Sidebar({ workspaces, collapsed = false, actions, addWorkspace, 
                   const next = new Set(previous); next.delete(workspace.id); return next
                 })
               }}>{workspace.title}</button>}
-              {management === undefined || workspace.managed === false ? null : <SidebarItemMenu title={workspace.title} kind="工作区" onRename={(title) => management.renameWorkspace(workspace.id, title)} onRemove={() => management.removeWorkspace(workspace.id)} />}
+              {management === undefined || workspace.managed === false ? null : <SidebarItemMenu
+                title={workspace.title} kind="工作区"
+                onNewSession={actions?.onNewWorkspaceSession === undefined ? undefined : () => actions.onNewWorkspaceSession?.(workspace.id)}
+                onRename={(title) => management.renameWorkspace(workspace.id, title)}
+                onRemove={() => management.removeWorkspace(workspace.id)} />}
             </div>
             <ul className={styles.sessions} id={`${workspaceListId}-${encodeURIComponent(workspace.id)}`}
               hidden={foldedWorkspaces.has(workspace.id) && !filtered}>
@@ -312,7 +317,9 @@ export function Sidebar({ workspaces, collapsed = false, actions, addWorkspace, 
                     归档列表是唯一入口——未归档的会话最多只能归档，删除永远不是一次误触。 */}
                 {confirming === item.id ? (
                   <>
-                    <p className={styles.deleteWarning}>永久删除此会话的消息、附件及侧聊，无法恢复。</p>
+                    <p className={styles.deleteWarning}>
+                      永久删除此会话的消息、附件及侧聊{item.hasSessionFiles ? '，以及会话目录中的文件' : ''}，无法恢复。
+                    </p>
                     <button type="button" className={styles.deleteConfirmButton} disabled={deleting !== null}
                       aria-label={`确认删除会话「${item.title}」，不可恢复`}
                       onClick={async () => {

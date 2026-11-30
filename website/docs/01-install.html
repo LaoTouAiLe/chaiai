@@ -160,14 +160,14 @@ uv run python -m local_agent.api</code></pre>
 
       <h2>跑完应该看到什么</h2>
       <ul>
-        <li>终端没有报错，浏览器能打开界面并看到输入框；</li>
+        <li>打开界面后，点「开始新会话」即可聊天。需要在某个项目中工作时，从该工作区菜单新建会话。</li>
         <li>根路径提示「前端产物不存在」时，是还没构建前端——按提示在 <code>frontend/</code> 执行 <code>npm run build</code>，或在开发态用 <code>npm run dev</code>；</li>
         <li><code>127.0.0.1:8731</code> 只在本机可访问，同一局域网的其他设备打不开，这是设计而不是故障。</li>
       </ul>
 
       <figure>
-        <img src="assets/img/ui-empty-session-20261019.png" alt="第一次启动后的空会话界面" width="1440" height="900" loading="lazy" />
-        <figcaption>第一次启动后的空会话：中间一句说明它会怎么做，底部是输入区与模式切换。侧栏里的会话均为示意数据。</figcaption>
+        <img src="assets/img/ui-start-chat-20261130.png" alt="欢迎页中央的「开始新会话」按钮" width="1440" height="900" loading="lazy" />
+        <figcaption>点中央的「开始新会话」直接开始。侧栏里的工作区为示例。</figcaption>
       </figure>
 
       <h2>启动前自检</h2>
@@ -191,7 +191,7 @@ uv run python -m local_agent.api</code></pre>
       </a>
     </nav>
 
-    <p class="pagefoot">最后更新 2026-11-06 · 适用版本 v0.3.1</p>
+    <p class="pagefoot">最后更新 2026-11-30 · 适用版本 v0.4.0</p>
   </main>
 </div>
 

@@ -38,7 +38,7 @@ from local_agent.persistence import turn_index
 #: 就让应用起不来（v14 那次 ``no such table`` 是同类教训）。
 #: 18（2026-11-02）：模型调用的用量账（追加型，见 `persistence/usage_store.py`）。此前数据中台
 #: 只能扫 Checkpoint 反推用量（200 会话 / 2,000 检查点上限），长历史下既慢又不准。
-CHAT_SCHEMA_VERSION = 18
+CHAT_SCHEMA_VERSION = 19
 
 #: 长期记忆库当前代码期望的结构版本。
 LONG_TERM_SCHEMA_VERSION = 3
@@ -620,6 +620,7 @@ _CHAT_MIGRATIONS: tuple[tuple[int, str], ...] = (
     (16, _CHAT_V16_SESSION_READ_SQL),
     (17, _CHAT_V17_TURN_INDEX),
     (18, _CHAT_V18_USAGE_SQL),
+    (19, "ALTER TABLE sessions ADD COLUMN workspace_bound INTEGER NOT NULL DEFAULT 1;"),
 )
 
 #: 长期库 v3（T52）：给 ``facts`` 与 ``task_conclusions`` 加 ``origin`` 列（架构 §10.3、§16.2）。

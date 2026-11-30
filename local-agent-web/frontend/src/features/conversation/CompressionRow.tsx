@@ -1,4 +1,5 @@
 import type { CompressionRowView } from '../../fixtures/types'
+import { WorkbenchIcon } from '../../components/WorkbenchIcon'
 import styles from './CompressionRow.module.css'
 
 /**
@@ -14,9 +15,7 @@ import styles from './CompressionRow.module.css'
 export function CompressionRow({ compression }: { compression: CompressionRowView }) {
   return (
     <div className={styles.root} data-state={compression.running ? 'running' : 'complete'}>
-      <span className={styles.icon} aria-hidden="true">
-        ❒
-      </span>
+      <WorkbenchIcon className={styles.icon} name="compress" size={14} />
       <span className={styles.title}>上下文压缩</span>
       <span className={styles.detail} role="status">
         {compression.running ? '正在压缩…' : detailText(compression)}

@@ -468,17 +468,18 @@ def main() -> None:
 
     open_id = _open_session_id(sessions)
     current = next((item for item in sessions if item.session_id == open_id), None)
-    workspace_id = current.workspace.workspace_id if current is not None else None
+    workspace = current.workspace if current is not None else None
+    workspace_id = workspace.workspace_id if workspace is not None else None
     visible = (
-        [item for item in sessions if item.workspace.workspace_id == workspace_id]
+        [item for item in sessions if item.workspace is not None and item.workspace.workspace_id == workspace_id]
         if workspace_id is not None
-        else []
+        else [item for item in sessions if item.workspace is None]
     )
     action = render_session_sidebar(
         session_options(visible, open_session_id=open_id),
         workspaces=[(item.workspace_id, item.display_name) for item in workspaces],
         current_workspace_id=workspace_id,
-        current_workspace_name=current.workspace.display_name if current is not None else None,
+        current_workspace_name=workspace.display_name if workspace is not None else None,
     )
     if action is not None:
         _apply_session_action(service, action)

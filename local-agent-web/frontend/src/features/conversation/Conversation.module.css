@@ -682,6 +682,8 @@ max-width: min(82%, 660px); padding: 10px 16px; border-radius: 20px; background:
 }
 
 .wrap[data-empty-conversation='true'] .scroll { padding: 0; flex: 0 0 auto; overflow: visible; width: 100%; }
+.wrap[data-first-visit='true'] .scroll { display: flex; flex: 1 1 auto; flex-direction: column; overflow-y: auto; }
+.wrap[data-first-visit='true'] .column { flex: none; margin-block: auto; }
 @media (max-width: 720px) {
   .emptyList { gap: var(--sp-2); }
   .emptyItem { padding: 0; }

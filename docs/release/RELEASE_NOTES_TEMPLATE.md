@@ -1,7 +1,7 @@
 # Release notes 模板
 
-> 用途：`release.yml` 用 `gh release create --generate-notes` 生成的是自动清单（只有提交标题），
-> 把下面这份贴进 Release 的编辑框，替换掉自动内容。**每次发版必须包含"安装 / 校验 / 已知限制"三节**，
+> 用途：把本版发布说明保存为 `docs/release/<tag>.md`，例如 `docs/release/v0.4.0.md`。
+> 发布工作流优先使用该文件，并生成包含安装包和绿色包的 `SHA256SUMS.txt`。发布说明包含安装、校验和已知限制，
 > 因为它们是用户下载后最先遇到的问题（SmartScreen、SHA256、数据在哪）。
 >
 > 复制后替换 `<...>` 占位符。SHA256 从 Release 附件里的 `SHA256SUMS.txt` 取（小写），
@@ -60,6 +60,6 @@ Get-FileHash .\chaiai-setup-<version>.exe -Algorithm SHA256
 1. `git status` 干净；`pytest` 全绿；`ruff` / `mypy` / `check_size.py` / `check:api` 通过
 2. 版本号：`pyproject.toml` 与 `src/local_agent/__init__.py` **同时**改（有测试断言两者一致）
 3. `python scripts/check_release_contracts.py --check`（改过 API / 默认值后先 `--write` 再审查）
-4. push 分支 → 打 tag → push tag（**注意 remote：`main` 是 GitHub，`origin` 是 Gitee**）
+4. 核对 `git remote -v` 指向 GitHub。推送分支，等主分支的 CI 通过，再推送对应标签
 5. 等 Actions 出 Release，从**Release 附件**取 SHA256 填进上面的模板
 6. 在本机装一次 Release 里的包，确认版本号、关于页、卸载都正常

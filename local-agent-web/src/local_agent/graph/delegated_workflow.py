@@ -253,7 +253,11 @@ def _child_context(parent: RuntimeContext, item: _PreparedChild, token: Cancella
     # 只读档下这里仍是 read-only，写类工具在判定层直接拒绝（不是"等审批"）。
     mode: ExternalPathsMode = "workspace-write" if item.writable else "read-only"
     policy = SecurityPolicy.from_config(config, workspace_root=item.root,
-        external_policy=ExternalPathPolicy(mode=mode, workspace_only=True),
+        external_policy=ExternalPathPolicy(
+            mode=mode, workspace_only=True,
+            standalone=parent.security_policy.external_policy.standalone,
+            private_root=parent.security_policy.external_policy.private_root,
+        ),
         cancellation=token, allow_result_spill=False,
         # **命令只读**（2026-11-02）：可写子任务的改动必须走文件工具，那条路会记进父会话的变更账本
         # （可整轮还原）。若 `run_shell` 也能写盘，子 Agent 就有了一条没有账、也没法还原的写通道。

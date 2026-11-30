@@ -31,6 +31,7 @@ import styles from './Conversation.module.css'
 interface ConversationProps {
   scenario: ConversationScenario
   onUsePrompt?: (prompt: string) => void
+  welcomeAction?: React.ReactNode
   /** 真会话只在用户停留底部时跟随增量；原型基线不自动改滚动位置。 */
   autoFollow?: boolean
   /**
@@ -687,7 +688,7 @@ interface PickedSelection {
  * Loading and empty replace the flow rather than sitting above it: a skeleton
  * next to real messages would claim both are the same kind of thing.
  */
-export function Conversation({ scenario, autoFollow = false, onToggleTool, focusTurnId, errorActions, onEditMessage, onOpenAttachment, renderTurnChanges, onDetachCommand, onQuote, onUsePrompt }: ConversationProps) {
+export function Conversation({ scenario, autoFollow = false, onToggleTool, focusTurnId, errorActions, onEditMessage, onOpenAttachment, renderTurnChanges, onDetachCommand, onQuote, onUsePrompt, welcomeAction }: ConversationProps) {
   const loading = scenario.loading ?? null
   const empty = scenario.empty ?? null
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -781,7 +782,9 @@ export function Conversation({ scenario, autoFollow = false, onToggleTool, focus
   }, [focusTurnId, scenario.messages])
 
   return (
-    <div className={styles.wrap} data-empty-conversation={loading === null && empty !== null ? 'true' : undefined}>
+    <div className={styles.wrap}
+      data-empty-conversation={loading === null && empty !== null ? 'true' : undefined}
+      data-first-visit={loading === null && empty !== null && welcomeAction !== undefined ? 'true' : undefined}>
     <div
       className={styles.scroll}
       role="log"
@@ -818,7 +821,7 @@ export function Conversation({ scenario, autoFollow = false, onToggleTool, focus
         ) : null}
 
         {loading === null && empty !== null ? (
-          <WelcomePanel empty={empty} onUsePrompt={onUsePrompt} />
+          <WelcomePanel empty={empty} onUsePrompt={onUsePrompt} action={welcomeAction} />
         ) : null}
 
         {loading === null && empty === null ? (

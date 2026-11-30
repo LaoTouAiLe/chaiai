@@ -16,6 +16,8 @@ import { Notice } from '../components/Notice'
 import { Composer } from '../components/Composer'
 import { Sidebar } from '../components/Sidebar'
 import { TopBar } from '../components/TopBar'
+import { Button } from '../components/ui/Button'
+import { WorkbenchIcon } from '../components/WorkbenchIcon'
 import { Conversation } from '../features/conversation/Conversation'
 import { FileLinkContext } from '../features/conversation/fileLinkContext'
 import { composeQuotedMessage } from '../features/conversation/quote'
@@ -250,17 +252,9 @@ export function LiveApp() {
     const active = sessionList.find((item) => item.is_active === true)
     if (active === undefined) return
     openSession(active.session_id)
-    setWorkspace(workspaces.data?.some((item) => item.workspace_id === active.workspace.workspace_id)
-      ? active.workspace.workspace_id : null)
+    const openedWorkspace = active.workspace?.workspace_id ?? null
+    setWorkspace(workspaces.data?.some((item) => item.workspace_id === openedWorkspace) ? openedWorkspace : null)
   }, [activeSessionId, openSession, sessionList, setWorkspace, workspaces.data])
-
-  // 没有显式工作区时跟随第一个：服务端可能已经有启动默认工作区。
-  useEffect(() => {
-    if (workspaceId !== null || activeSessionId !== null || sessionList.some((item) => item.is_active)) return
-    const first = (workspaces.data ?? [])[0]
-    if (first === undefined) return
-    setWorkspace(first.workspace_id)
-  }, [setWorkspace, workspaceId, workspaces.data, activeSessionId, sessionList])
 
   // 两份查询可能先后返回。始终按打开的会话与登记表对齐新会话的绑定目标。
   // 移除的目录保留历史，但不再成为侧栏的登记工作区。
@@ -268,8 +262,8 @@ export function LiveApp() {
     if (workspaces.data === undefined) return
     const selected = sessionList.find((item) => item.session_id === activeSessionId)
     if (selected === undefined) return
-    const next = workspaces.data.some((item) => item.workspace_id === selected.workspace.workspace_id)
-      ? selected.workspace.workspace_id : null
+    const selectedWorkspace = selected.workspace?.workspace_id ?? null
+    const next = workspaces.data.some((item) => item.workspace_id === selectedWorkspace) ? selectedWorkspace : null
     if (workspaceId !== next) setWorkspace(next)
   }, [workspaceId, workspaces.data, setWorkspace, activeSessionId, sessionList])
 
@@ -294,6 +288,8 @@ export function LiveApp() {
 
   const draft = activeSessionId === null ? '' : (drafts[activeSessionId] ?? '')
   const session = snapshot === null ? null : mapSession(snapshot, modelLabel)
+  const standalone = snapshot !== null && snapshot.workspace === null
+  const filesRootId = standalone ? `session:${snapshot.session_id}` : workspaceId
   // 后台接受与图快照推进之间存在窗口；必须等本次任务索引确认结束，不能使用旧空闲快照。
   const acceptedTask = tasks.data?.tasks.find(task => task.task_id === submit.acceptedJobId)
   const taskBusy = tasks.data?.tasks.some(task => task.session_id === activeSessionId
@@ -322,18 +318,13 @@ export function LiveApp() {
       snapshot === null
         ? activeSessionId === null
           ? {
-            title: '在工作区里动手做事',
-            description: '读代码、改文件、跑受控命令；每一步都在本机，都能核对。',
-            highlightsTitle: '它替你做的三件事',
-            highlights: [
-              '跨文件读代码，回答带路径与行号',
-              '改文件只动该动的部分，先看 diff 再落盘',
-              '命令和测试在受控范围里跑，需要授权先问你',
-            ],
-            hint: '还没有会话：在左侧新建一个，或换一个工作区。',
+            title: '开始一个会话',
+            description: '提问、处理文件，或从侧边栏选择一个项目。',
           }
           : { title: '正在打开会话', description: '正在读取这个会话的权威状态。' }
-        : null
+        : snapshot.workspace === null
+          ? { title: '开始做点什么', description: '可以直接提问、上传文件，或提供本机文件的完整路径。生成的文件保存在本会话。' }
+          : null
 
     // 快照里的轮次错误（不是消息行）也如实列出来：它们是"这一轮为什么失败"的依据。
     const visibleErrorIds = new Set(
@@ -725,8 +716,8 @@ export function LiveApp() {
 
   const openSelected = (selected: Awaited<ReturnType<typeof selectSession>>) => {
     openSession(selected.session_id)
-    setWorkspace(workspaces.data?.some((item) => item.workspace_id === selected.workspace.workspace_id)
-      ? selected.workspace.workspace_id : null)
+    const selectedWorkspace = selected.workspace?.workspace_id ?? null
+    setWorkspace(workspaces.data?.some((item) => item.workspace_id === selectedWorkspace) ? selectedWorkspace : null)
   }
 
   const displayScenario = selectedFollowup !== null && !running && !submit.isPending && snapshot?.snapshot_id === selectedFollowup.baseSnapshotId ? {
@@ -739,7 +730,7 @@ export function LiveApp() {
   const composer = <Composer
     mode={currentMode}
     // `@` 引用（2026-10-30）按当前会话的工作区搜文件；没有工作区就不启用。
-    workspaceId={workspaceId ?? undefined}
+    workspaceId={filesRootId ?? undefined}
     session={session ?? { title: '新会话', workspace: null, status: 'idle', modelLabel: '' }}
     plan={scenario.plan}
     meter={scenario.context}
@@ -859,7 +850,7 @@ export function LiveApp() {
   }
 
   /** 首屏建议只填草稿，执行仍由用户点击发送。无会话时复用现有创建接口。 */
-  function startConversation(prompt?: string) {
+  function startConversation(prompt?: string, targetWorkspace: string | null = null) {
     showConversation()
     if (prompt !== undefined && activeSessionId !== null) {
       setDraft(activeSessionId, prompt)
@@ -867,7 +858,7 @@ export function LiveApp() {
     }
     if (createSession.isPending) return
     setWorkspaceActionError(null)
-    createSession.mutate({ workspaceId, mode: currentMode }, {
+    createSession.mutate({ workspaceId: targetWorkspace, mode: currentMode }, {
       onSuccess: (created) => {
         openSession(created.session_id)
         setWorkspace(created.workspace?.workspace_id ?? null)
@@ -922,7 +913,9 @@ export function LiveApp() {
             await refreshCatalog()
           },
           archivedOpen, onToggleArchived: () => setArchivedOpen(!archivedOpen),
-          archivedSessions: (archivedSessions.data ?? []).map((item) => ({ id: item.session_id, title: item.title })),
+          archivedSessions: (archivedSessions.data ?? []).map((item) => ({
+            id: item.session_id, title: item.title, hasSessionFiles: item.workspace === null,
+          })),
           archivedLoading: archivedSessions.isLoading,
           archivedError: archivedSessions.isError ? '归档列表暂时无法读取，收起后重新打开可重试。' : null,
         }}
@@ -989,6 +982,7 @@ export function LiveApp() {
               ? error.message : '没能打开会话，请重试。'))
           },
           onNewSession: () => startConversation(),
+          onNewWorkspaceSession: (id) => startConversation(undefined, id),
           onOpenConversation: showConversation,
           onOpenSettings: () => {
             if (narrowViewport) setCollapsedPref(null)
@@ -1035,8 +1029,10 @@ export function LiveApp() {
                   }).catch(() => { /* 来源会话可能已被清理 */ })
                 }} /> : <>
         <TopBar
-          title={session?.title ?? '新会话'}
-          workspace={session?.workspace ?? null}
+          title={activeSessionId === null ? '会话工作台' : session?.title ?? '新会话'}
+          workspace={standalone ? '无工作区' : session?.workspace ?? null}
+          standalone={standalone}
+          hasSession={activeSessionId !== null}
           activeTab={tab}
           onSelectTab={setTab}
           onOpenMap={() => setTab('map')}
@@ -1049,7 +1045,7 @@ export function LiveApp() {
                 error instanceof ApiError ? error.message : '没能提升，请重试。'))
           }}
           panelOpen={panelOpen}
-          onTogglePanel={() => setPanelOpenPersisted(!panelOpen)}
+          onTogglePanel={activeSessionId === null ? undefined : () => setPanelOpenPersisted(!panelOpen)}
         />
         {selectedFollowup === null ? snapshot?.branch_id && snapshot.branch_id !== 'main' ?
           <Notice label="分支提示" scope={`${activeSessionId}:${snapshot.branch_id}`}>当前分支：{snapshot.branch_title} · 新提问会接在此分支末尾。</Notice> : null :
@@ -1170,11 +1166,22 @@ export function LiveApp() {
               setMapChat(null); setFollowup(null); setFocusTurn({ sessionId: activeSessionId, turnId }); setTab('conversation')
             }}
             onBranchChanged={() => { setMapChat(null); setFollowup(null); setFocusTurn(null) }} />
-        ) : tab === 'trace' ? (
+        ) : tab === 'trace' && activeSessionId !== null ? (
           <TraceView trace={trace} />
         ) : (
           <Conversation scenario={displayScenario} autoFollow onToggleTool={toggleTool} errorActions={errorActions}
             onUsePrompt={startConversation}
+            welcomeAction={activeSessionId === null ? (
+              <>
+                <Button variant="primary" size="lg" disabled={createSession.isPending} onClick={() => startConversation()}>
+                  <WorkbenchIcon name="plus" size={16} />
+                  {createSession.isPending ? '正在新建…' : '开始新会话'}
+                </Button>
+                {sidebarCollapsed && createSession.isError && workspaceActionError ? (
+                  <p role="alert" className={styles.createSessionError}>{workspaceActionError}</p>
+                ) : null}
+              </>
+            ) : undefined}
             onDetachCommand={detachRunningCommand}
             // 追问（2026-10-26）：轮尾按钮与拖选浮层都只交出文本，怎么带进消息由宿主决定。
             onQuote={setQuote}
@@ -1227,9 +1234,9 @@ export function LiveApp() {
             唯一的例外是等审批：审批卡挂在 `Composer` 的 takeover 里，没有第二个入口，
             这时候藏掉输入区等于让人没法批准，所以轨迹页在这期间保留。
             地图页的例外更窄：抽屉自己已渲染一份输入与审批，只有抽屉没托着当前会话时才补一个。 */}
-        {tab === 'conversation'
+        {activeSessionId !== null && (tab === 'conversation'
           || (tab === 'trace' && awaitingApproval)
-          || (tab === 'map' && awaitingApproval && mapChat?.sessionId !== activeSessionId)
+          || (tab === 'map' && awaitingApproval && mapChat?.sessionId !== activeSessionId))
           ? composer : null}
         </>}
         {settingsOpen ? <ModelSettingsDialog onClose={() => {
@@ -1245,8 +1252,9 @@ export function LiveApp() {
       {/* 面板自行处理退场，关闭后卸载内容。会话变化仍重建独立的页签状态。 */}
       <PanelShell
         key={activeSessionId ?? 'none'}
-        open={panelOpen && !tasksOpen && !dataCenterOpen && !capabilitiesOpen && !cronOpen && !artifactsOpen}
+        open={activeSessionId !== null && panelOpen && !tasksOpen && !dataCenterOpen && !capabilitiesOpen && !cronOpen && !artifactsOpen}
         workspaceId={workspaceId}
+        filesRootId={filesRootId}
         sessionId={activeSessionId}
         trace={trace}
         onOpenStep={(turnId) => {
@@ -1271,9 +1279,7 @@ export function LiveApp() {
               error instanceof ApiError ? error.message : '没能打开会话，请重试。'))
           }}
           actions={[
-            { id: 'new-session', label: '新建会话', hint: '动作', onSelect: () => createSession.mutate({ workspaceId, mode: currentMode }, {
-              onSuccess: (created) => openSession(created.session_id),
-            }) },
+            { id: 'new-session', label: '新建会话', hint: '动作', onSelect: () => startConversation() },
             { id: 'settings', label: '打开设置', hint: '动作', onSelect: () => setSettingsOpen(true) },
             { id: 'capabilities', label: '打开能力中心', hint: '动作', onSelect: () => openFeature('capabilities') },
             { id: 'data-center', label: '打开数据中台', hint: '动作', onSelect: () => openFeature('data') },

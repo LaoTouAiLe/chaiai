@@ -73,10 +73,13 @@ class SelectWorkspaceRequest(_Request):
 
 
 class CreateSessionRequest(_Request):
-    """新建会话；两项都可以缺省（沿用库的启动默认工作区、自动命名）。"""
+    """显式传入 workspace_id=null 创建无工作区会话；省略该字段沿用启动默认工作区。"""
 
     title: str | None = Field(default=None, max_length=TITLE_MAX_CHARS)
-    workspace_id: str | None = Field(default=None, min_length=1, max_length=REQUEST_ID_MAX_CHARS)
+    workspace_id: str | None = Field(
+        default=None, min_length=1, max_length=REQUEST_ID_MAX_CHARS,
+        description="已有工作区的标识；null 创建无工作区会话，省略沿用启动默认工作区。",
+    )
     mode: Literal["chat", "agent"] = "agent"
 
 

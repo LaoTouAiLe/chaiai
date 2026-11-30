@@ -202,6 +202,7 @@ class FileSystemSandbox:
         raw = str(arguments.get("path") or "")
         target = self.policy.resolve_writable_path(
             raw, verb={"write_file": "写入", "edit_file": "修改", "delete_file": "删除"}[tool_name],
+            action=(tool_name, arguments),
         )
         decision = self.policy.classify_tool(tool_name, arguments)
         if not decision.allowed and (

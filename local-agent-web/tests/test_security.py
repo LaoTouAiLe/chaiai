@@ -30,6 +30,7 @@ from local_agent.security.path_guard import (
     display_path,
     is_sensitive_path,
     normalize_grant_path,
+    normalize_root,
     protected_target_reason,
     resolve_target,
     resolve_within_workspace,
@@ -169,6 +170,29 @@ def test_display_path_is_relative_inside_and_absolute_outside(tmp_path: Path) ->
     assert display_path(nested, workspace) == "src/pkg"
     # 工作区外：原样绝对路径（获授权后用户要能核对真实目标）。
     assert display_path(outside, workspace) == outside.as_posix()
+
+
+def test_normalize_root_is_what_keeps_display_path_relative(tmp_path: Path) -> None:
+    """工作区根必须先归一再比对（2026-11-23）。
+
+    `display_path` 里是 ``path.relative_to(workspace_root)``：`path` 一定是解析过的绝对路径，
+    而根本身**不一定**。根与目标只在"字形"上不同时（相对路径、Windows 的 8.3 短名
+    ``C:\\USERS\\LAOTOU~1\\…``、大小写），`relative_to` 抛 ``ValueError``，函数就退回绝对
+    路径——模型和页面看到的是另一套名字，违反 §15.8"工作区内写相对路径"。
+
+    这里用"相对路径给出的根"复现同一类不一致：它必然需要归一才能与解析后的目标对上。
+    """
+    workspace = tmp_path / "ws"
+    target = workspace / "src" / "app.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("x", encoding="utf-8")
+
+    rough = Path(os.path.relpath(workspace))
+    assert not rough.is_absolute()
+    assert normalize_root(rough) == workspace.resolve()
+    # 未归一：退回绝对路径；归一之后才是相对路径。
+    assert display_path(target.resolve(), rough) == target.resolve().as_posix()
+    assert display_path(target.resolve(), normalize_root(rough)) == "src/app.py"
 
 
 # ---- v0.9 T77：路径别名与边界收口（架构 §20.2）-------------------------------
@@ -444,7 +468,9 @@ def test_regular_commands_skip_approval_in_the_writable_tiers(
         assert mode in relaxed.reason
 
         # 破坏性命令：任何档位都要人工批准（四项硬约束里唯一没被档位化的一项）。
-        destructive = policy.classify_tool("run_shell", {"command": "del a.txt", "cwd": "."})
+        # 这里必须用**递归**形态：工作区内、单目标、非递归的删除与 `delete_file` 同口径免审
+        # （§6.6，2026-10-23），不属于"任何档位都要批"的那一格。
+        destructive = policy.classify_tool("run_shell", {"command": "del /s a.txt", "cwd": "."})
         assert not destructive.allowed and destructive.requires_approval, mode
 
     # 越是界（提权）照旧要批准：那正是"越界才问"里被问的那一次。

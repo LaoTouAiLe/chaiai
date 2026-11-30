@@ -219,6 +219,8 @@ export function TurnChanges({ sessionId, turnId, selectedPath, onSelect }: TurnC
   }, [hover])
 
   if (changes === null) return null
+  const restorable = changes.files.filter((file) => !file.outsideWorkspace)
+  const externalCount = changes.files.length - restorable.length
 
   const shown = changes.files.slice(0, MAX_ROWS)
   const hidden = changes.files.length - shown.length
@@ -243,13 +245,13 @@ export function TurnChanges({ sessionId, turnId, selectedPath, onSelect }: TurnC
             查看变更
           </button>
         )}
-        {sessionId === null ? null : (
+        {sessionId === null || restorable.length === 0 ? null : (
           <RestoreControl
             sessionId={sessionId}
             label="还原"
             actions={[{
               label: '本轮开始前',
-              note: `把这 ${changes.files.length} 个文件退回到本轮开始前的样子`,
+              note: `把这 ${restorable.length} 个文件退回到本轮开始前的样子`,
               scope: 'turn',
               runId: runIdOfTurn(turnId),
             }]}
@@ -257,6 +259,7 @@ export function TurnChanges({ sessionId, turnId, selectedPath, onSelect }: TurnC
           />
         )}
       </header>
+      {externalCount > 0 ? <p className={styles.restoreNote}>目录外的 {externalCount} 个文件需手动还原。</p> : null}
 
       <ul className={styles.list}>
         {shown.map((file) => {

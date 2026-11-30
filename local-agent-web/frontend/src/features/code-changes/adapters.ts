@@ -18,6 +18,7 @@ export interface ChangedFileView {
   lastAt: string
   hasBaseline: boolean
   unavailableReason: string | null
+  outsideWorkspace: boolean
 }
 
 export interface TurnChangesView {
@@ -64,6 +65,7 @@ function toChangedFile(file: Schemas['FileChangeSummaryView']): ChangedFileView 
     lastAt: file.last_at,
     hasBaseline: file.has_baseline,
     unavailableReason: file.unavailable_reason ?? null,
+    outsideWorkspace: file.outside_workspace === true,
   }
 }
 

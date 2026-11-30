@@ -8,6 +8,7 @@ interface Props {
   kind: '会话' | '工作区'
   onRename: (title: string) => Promise<void>
   onRemove: () => Promise<void>
+  onNewSession?: () => void
   /**
    * 导出这个会话（2026-10-30）：`markdown` 给人看、`json` 给程序用。
    *
@@ -25,7 +26,7 @@ function errorText(error: unknown): string {
 }
 
 /** 每行独立菜单；菜单动作不触发行选择，失败时保留输入。 */
-export function SidebarItemMenu({ title, kind, onRename, onRemove, onExport, blocked = false }: Props) {
+export function SidebarItemMenu({ title, kind, onRename, onRemove, onNewSession, onExport, blocked = false }: Props) {
   const [open, setOpen] = useState(false)
   const [dialog, setDialog] = useState<'rename' | 'remove' | null>(null)
   const [value, setValue] = useState(title)
@@ -105,6 +106,9 @@ export function SidebarItemMenu({ title, kind, onRename, onRemove, onExport, blo
       aria-label={`${kind}「${title}」的更多操作`} aria-haspopup="menu" aria-expanded={open}
       onClick={() => { setOpen(!open); setError(null) }}>⋯</button>
     {open ? createPortal(<div ref={menu} role="menu" aria-label={`${kind}操作`} className={styles.itemMenu} style={position}>
+      {onNewSession === undefined ? null : <button type="button" role="menuitem" onClick={() => {
+        setOpen(false); trigger.current?.focus(); onNewSession()
+      }}>在此工作区新建会话</button>}
       <button type="button" role="menuitem" onClick={() => {
         setValue(title); setDialog('rename'); setOpen(false); setError(null)
       }}>重命名</button>

@@ -61,6 +61,7 @@ class MigrationPlan:
 #: 数据根下的固定目录/文件（相对于根）。顺序即展示顺序。
 _FIXED_ITEMS: tuple[MigrationItem, ...] = (
     MigrationItem(name="附件", relative="attachments", kind="dir"),
+    MigrationItem(name="会话文件", relative="session-workdirs", kind="dir"),
     MigrationItem(name="文件改动基线", relative="file-changes", kind="dir"),
     MigrationItem(name="移动设备授权", relative="mobile", kind="dir"),
     MigrationItem(name="日志", relative="logs", kind="dir"),
@@ -294,10 +295,16 @@ def run(
             dst = plan.target_root / item.relative
             stats = _tree_stats(src)
             if item.kind == "sqlite":
+                # 用默认参数绑定当前进度：直接闭包循环变量会被 ruff B023 判为隐患（回调要等到
+                # 这次复制真正执行时才调，那时 ``copied`` 已经变了）。写成带标注的 def 而不是
+                # lambda：``advance`` 的签名只有一个位置参数，lambda 多带一个默认参数时
+                # mypy 推不出参数类型（`Cannot infer type of lambda`）。
+                def _advance(done: int, base: int = copied) -> None:
+                    report("copying", base + done)
+
                 _copy_sqlite(
                     src, dst,
-                    # 用默认参数绑定当前进度：lambda 直接闭包循环变量会被 ruff B023 判为隐患
-                    advance=lambda done, base=copied: report("copying", base + done),
+                    advance=_advance,
                     total_bytes=stats[0],
                 )
             else:

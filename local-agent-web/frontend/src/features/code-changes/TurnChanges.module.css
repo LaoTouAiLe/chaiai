@@ -277,3 +277,4 @@
   color: var(--c-text-3);
   font-size: var(--fs-caption);
 }
+.restoreNote { margin: 4px 10px 8px; color: var(--c-text-3); font-size: var(--law-text-fixed-xs); }

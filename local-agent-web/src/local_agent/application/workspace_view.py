@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ from local_agent.tools.git_tools import GitError, SecurityError, run_git
 
 if TYPE_CHECKING:
     from local_agent.application.service import ApplicationService
+    from local_agent.persistence.session_store import Session
 
 #: 噪声目录：列出来只会把用户要找的文件埋掉。
 NOISE_DIRS = frozenset({
@@ -47,10 +49,37 @@ MAX_SEARCH_DEPTH = 8
 MAX_TREE_ENTRIES = 4000
 
 
-def _root(service: ApplicationService, workspace_id: str | None) -> Path:
-    base = (service._path_for_workspace_id(workspace_id) if workspace_id
-            else service._workspace_root)
-    return Path(base).resolve()
+def _root(service: ApplicationService, workspace_id: str | None, *, files: bool = False) -> Path:
+    if not workspace_id:
+        return Path(service._workspace_root).resolve()
+    if files and workspace_id.startswith("session:"):
+        return service._path_for_file_root(workspace_id)
+    return service._path_for_workspace_id(workspace_id).resolve()
+
+
+def session_files_root(session: Session, *, create: bool = False) -> Path:
+    root = Path(session.workspace_root)
+    if not session.workspace_bound:
+        if root.resolve() != root:
+            raise PermissionError("会话文件目录指向其他位置，无法使用。")
+        if create:
+            root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def delete_session_files(service: ApplicationService, session: Session) -> None:
+    """Remove only the app-owned directory of this standalone session."""
+    if session.workspace_bound:
+        return
+    root = session_files_root(session)
+    if root.parent != service._sessions.scratch_root or root.name != session.session_id:
+        raise ValueError("会话文件目录不在预期的位置，无法删除。")
+    if service._user_terminals is not None:
+        service._user_terminals.revoke(f"session:{session.session_id}")
+    try:
+        shutil.rmtree(root)
+    except FileNotFoundError:
+        pass
 
 
 def _inside(target: Path, root: Path) -> bool:
@@ -75,7 +104,9 @@ def list_files(service: ApplicationService, *, path: str = "",
     逐层点进去的交互被用户否掉了，一次给全才能"一眼看到项目结构"。
     扁平而不是嵌套：组装树是纯展示逻辑，放前端做，后端不必再造一套递归结构。
     """
-    root = _root(service, workspace_id)
+    root = _root(service, workspace_id, files=True)
+    if not path and workspace_id is not None and workspace_id.startswith("session:") and not root.exists():
+        return WorkspaceFilesView(path="", parent=None, entries=[], truncated=False)
     target = (root / path).resolve() if path else root
     if not _inside(target, root):
         raise PermissionError("只能浏览工作区内的目录。")
@@ -127,7 +158,7 @@ def search_files(service: ApplicationService, *, q: str,
     needle = (q or "").strip().lower()
     if not needle:
         raise ValueError("请输入要搜索的文件名。")
-    root = _root(service, workspace_id)
+    root = _root(service, workspace_id, files=True)
     entries: list[WorkspaceEntryView] = []
     truncated = False
 

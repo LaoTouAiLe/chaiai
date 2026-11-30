@@ -460,3 +460,86 @@ def test_cron_store_round_trip_preserves_shared_connection(tmp_path, row_factory
         assert store.list_jobs() == []
         assert not store.delete_job(job.job_id)
         assert connection.row_factory is None
+
+
+# ---- 调度器可观测性（2026-11-24）：没有锁就不跑，跑着要看心跳 ----
+
+
+def test_scheduler_refuses_to_start_without_instance_lock(tmp_path: Path) -> None:
+    """没有单实例锁就不起线程：两个进程同时扫表会把同一任务触发两次（2026-11-24）。"""
+    service, store, _calls = _service(tmp_path)
+    job = store.create_job(name="早报", prompt="汇总", schedule="* * * * *",
+                           workspace_root=str(tmp_path), mode="agent",
+                           next_run_at=_past(), now=_past())
+
+    scheduler = cron.CronScheduler(service, interval=3600)
+    scheduler.start()
+    try:
+        assert not scheduler.running
+        assert scheduler.blocked_reason is not None
+        view = cron.list_jobs(service, scheduler=scheduler)
+        assert view.scheduler_running is False
+        # 原因必须一路传到页面，否则用户只看到"没在跑"却不知为什么。
+        assert view.scheduler_blocked_reason == scheduler.blocked_reason
+        assert "单实例锁" in view.scheduler_blocked_reason
+        assert view.last_tick_at is None
+        assert store.list_runs(job.job_id) == ([], 0), "没有起线程就不该有运行记录"
+    finally:
+        scheduler.stop()
+
+
+def test_scheduler_starts_when_instance_locked(tmp_path: Path) -> None:
+    service, _store, _calls = _service(tmp_path)
+    scheduler = cron.CronScheduler(service, interval=3600, instance_locked=True)
+    scheduler.start()
+    try:
+        assert scheduler.running
+        assert scheduler.blocked_reason is None
+        view = cron.list_jobs(service, scheduler=scheduler)
+        assert view.scheduler_running is True
+        # 刚启动、还没到 3 个间隔：不能报"卡住"。
+        assert view.scheduler_stale is False
+    finally:
+        scheduler.stop()
+    assert not scheduler.running
+
+
+def test_heartbeat_is_recorded_and_stale_is_reported(tmp_path: Path) -> None:
+    service, _store, _calls = _service(tmp_path)
+    scheduler = cron.CronScheduler(service, interval=3600, instance_locked=True)
+    scheduler.start()
+    try:
+        assert scheduler.tick() == 0
+        view = cron.list_jobs(service, scheduler=scheduler)
+        assert view.last_tick_at is not None
+        assert view.scheduler_stale is False
+
+        # 线程还活着，但心跳停在一个阈值之前：必须报出来，而不是继续显示"运行中"。
+        scheduler._last_tick_monotonic = time.monotonic() - 3600 * cron.STALE_TICKS - 1
+        assert cron.list_jobs(service, scheduler=scheduler).scheduler_stale is True
+    finally:
+        scheduler.stop()
+
+
+def test_failed_tick_does_not_refresh_heartbeat(tmp_path: Path, monkeypatch) -> None:
+    """一轮扫描半路抛异常不算"走完"——否则卡住的调度器会一直显示健康。"""
+    service, store, _calls = _service(tmp_path)
+    scheduler = cron.CronScheduler(service, interval=3600, instance_locked=True)
+
+    def boom(_now_iso: str):
+        raise RuntimeError("库不可读")
+
+    monkeypatch.setattr(store, "due_jobs", boom)
+    with pytest.raises(RuntimeError, match="库不可读"):
+        scheduler.tick()
+    assert scheduler.last_tick_at is None
+
+
+def test_list_jobs_without_scheduler_reports_not_running(tmp_path: Path) -> None:
+    """服务没把调度器挂上（测试、一次性脚本）时，视图也不能假装在跑。"""
+    service, _store, _calls = _service(tmp_path)
+    view = cron.list_jobs(service)
+    assert view.scheduler_running is False
+    assert view.scheduler_blocked_reason is None
+    assert view.scheduler_stale is False
+    assert view.last_tick_at is None

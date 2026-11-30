@@ -6,6 +6,47 @@
 安装与下载见 [Releases](https://github.com/LaoTouAiLe/chaiai/releases)。逐次提交的完整对比链接
 在各版本末尾。
 
+## [Unreleased]
+
+## [0.4.0] - 2026-11-30
+
+### 新增
+
+- **工作区可选**。从首屏直接新建会话，在工作面板预览文件、打开受控终端。相对路径和下载产物默认保存在该会话的专用目录。需要项目上下文时，通过工作区菜单新建绑定会话。
+- **会话文件与审批**。无工作区会话可以读取用户指定的普通文件。写到会话目录外时按操作和目标审批。覆盖下载会标出目标绝对路径和覆盖意图，目标文件变动后需重新批准。
+
+### 变更
+
+- 更新品牌图标和导航图标。手机文件预览铺满工作面板，并提供「返回文件列表」。
+- 聊天数据库自动升至 v19，保留历史会话的工作区关联。API 的会话与任务响应允许 `workspace: null`。创建会话时传 `workspace_id: null` 可显式选择无工作区，省略字段继续使用启动默认工作区。
+- **侧栏顺序只由"真的聊过"推进**：点开会话不再把它顶到最前。排序键从 `sessions.updated_at`
+  换成该会话**最后一轮的提交时间**（一轮都没有时退回创建时间）——`updated_at` 记的是"最后活动"，
+  点开一条会话就会写它，于是只是看一眼、一句话没说，列表就整体重排了一次。
+  - **升级后第一次打开始栏会重排一次**（从"最后点击"改成"最后对话"），之后稳定。这是预期行为，不是故障。
+  - `updated_at` 不变，继续服务工作区列表的"最近使用"与"回到该工作区上次打开的会话"。
+
+### 修复
+
+- 永久删除无工作区会话时会结束该会话的受控终端，并移除专用目录。目录外文件的改动在记录中提示手动还原。
+- **定时任务在没拿到单实例锁时不再启动**：以前调度器只管起线程，两个进程（例如测试夹具指向
+  了真实数据根）会各扫一遍同一批任务，把同一条任务触发两次，而且不报错。现在 `start()` 发现没有
+  `.api.lock` 就拒绝启动，并把原因显示在任务页顶部。
+- **调度器卡住会显示出来**：任务列表新增最近一次扫描时刻与 `scheduler_stale`（连续 3 个扫描
+  间隔没有完整走完一轮）。此前 tick 线程被数据库或 IO 阻塞时，页面仍显示"调度器运行中"，
+  任务却一个都不触发。
+- **Windows 短名工作区根会让路径显示成绝对**：`%TEMP%` 之类可能解析成 `C:\Users\LAOTOU~1\…`，
+  而文件工具把目标解析成长名，`relative_to` 失败后展示路径退回绝对——违反"工作区内写相对路径"的
+  口径，模型与页面看到的是另一套名字。现在策略构造时把工作区根归一一次
+  （`security/path_guard.normalize_root`）。
+- 测试隔离：`LOCALAPPDATA` 不再落在用例自己的 `tmp_path` 里。Windows 会在 `%LOCALAPPDATA%` 下
+  自建 `Microsoft\Windows\Caches`，让"临时目录里没有残留"的断言**取决于哪个用例先碰到 shell API**，
+  同一份代码时红时绿。
+- `mypy src` 恢复干净：补 `openpyxl` / `webview` 的 `ignore_missing_imports`；`data_migration`
+  里带默认参数的 lambda 改成带标注的嵌套函数；`maintenance` 的 `getattr` 默认值改用 `False`
+  （typeshed 为 `default: bool` 单开了重载）。
+- `artifacts._PREVIEW_DOC_CACHE` 的类型标注补上 `start_page` 这一维：2026-11-03 加分页预览时
+  只改了键没改标注，运行时一直是对的，只有类型检查会报。
+
 ## [0.3.1] - 2026-11-06
 
 ### 新增
@@ -89,7 +130,8 @@
 
 仓库的第一个发布标签。此前的变化没有逐条整理，完整提交列表见上面的对比链接。
 
-[未发布]: https://github.com/LaoTouAiLe/chaiai/compare/v0.3.1...master
+[Unreleased]: https://github.com/LaoTouAiLe/chaiai/compare/v0.4.0...master
+[0.4.0]: https://github.com/LaoTouAiLe/chaiai/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/LaoTouAiLe/chaiai/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/LaoTouAiLe/chaiai/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LaoTouAiLe/chaiai/compare/v0.1.1...v0.2.0

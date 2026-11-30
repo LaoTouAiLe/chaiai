@@ -24,6 +24,7 @@ function file(overrides: Partial<Schemas['FileChangeSummaryView']>): Schemas['Fi
     edits: 1,
     last_at: '2026-10-21T03:01:00Z',
     has_baseline: true,
+    outside_workspace: false,
     ...overrides,
   }
 }

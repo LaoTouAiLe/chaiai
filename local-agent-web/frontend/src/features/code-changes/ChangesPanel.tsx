@@ -138,24 +138,28 @@ function FileNav({
  * 用来决定「撤销本轮改动」这一档是否可用：文件不在任何一轮里（例如只剩历史基线）时不该
  * 给出这个选项——那会让用户以为能按轮撤，实际请求会落空。
  */
-function useLatestRunId(sessionId: string | null, path: string | null): string | null {
-  const query = useSessionChanges(sessionId, sessionId !== null)
-  if (path === null) return null
+function useLatestFileChange(sessionId: string, path: string) {
+  const query = useSessionChanges(sessionId)
   for (const turn of query.data?.turns ?? []) {
-    if ((turn.files ?? []).some((file) => file.path === path)) return turn.run_id
+    const file = (turn.files ?? []).find((item) => item.path === path)
+    if (file !== undefined) return { file, runId: turn.run_id }
   }
   return null
 }
 
 /** 当前右栏与旧抽屉共用的单文件还原入口。 */
 export function FileRestoreControl({ sessionId, path }: { sessionId: string; path: string }) {
-  const latestRun = useLatestRunId(sessionId, path)
+  const latest = useLatestFileChange(sessionId, path)
+  if (latest === null) return null
+  if (latest.file.outside_workspace) {
+    return <span className={styles.note}>目录外的改动需手动还原</span>
+  }
   const actions: RestoreAction[] = [{
     label: '会话开始前', note: '这个文件退回本会话开始前，当前净变化会归零', scope: 'file', path,
   }]
-  if (latestRun !== null) actions.push({
+  if (latest.runId !== null) actions.push({
     label: '最近修改轮开始前', note: '只撤最近一轮对这个文件的改动，前几轮的修改保留',
-    scope: 'turn', runId: latestRun, paths: [path],
+    scope: 'turn', runId: latest.runId, paths: [path],
   })
   return <div className={styles.restoreInline}><RestoreControl sessionId={sessionId} label="还原此文件" actions={actions} compact /></div>
 }
@@ -170,28 +174,6 @@ export function ChangesPanel({ sessionId, path, onSelect, onClose }: ChangesPane
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey) }
   }, [onClose])
-
-  // 两个基准（2026-10-29 用户拍板，照 hermes「显式选基准」的做法）：
-  // 默认「会话开始前」——它与这一页显示的**净变化**是同一个口径，选它就意味着这段红绿全部归零；
-  // 「本轮开始前」只撤这一轮的改动，前几轮的修改保留，代价是 diff 会剩下一半。
-  const latestRun = useLatestRunId(sessionId, path)
-  const restoreActions: RestoreAction[] = path === null ? [] : [
-    {
-      label: '会话开始前',
-      note: '这个文件退回本会话开始前，右栏这段净变化会归零',
-      scope: 'file',
-      path,
-    },
-  ]
-  if (latestRun !== null && path !== null) {
-    restoreActions.push({
-      label: '本轮开始前',
-      note: '只撤本轮对这个文件的改动，前几轮的修改保留',
-      scope: 'turn',
-      runId: latestRun,
-      paths: [path],
-    })
-  }
 
   return (
     <>
@@ -213,13 +195,7 @@ export function ChangesPanel({ sessionId, path, onSelect, onClose }: ChangesPane
               `key` 必须跟着 path 变：否则切换文件后上一个文件的确认状态与结果会留在原地
               （还原 B 却显示 A 的结果）。 */}
           {sessionId === null || path === null ? null : (
-            <RestoreControl
-              key={path}
-              sessionId={sessionId}
-              label="还原此文件"
-              actions={restoreActions}
-              compact
-            />
+            <FileRestoreControl key={path} sessionId={sessionId} path={path} />
           )}
           <button type="button" className={styles.close} aria-label="关闭变更预览" onClick={onClose}>
             ×

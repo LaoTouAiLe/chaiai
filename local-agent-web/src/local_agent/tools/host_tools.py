@@ -15,6 +15,7 @@ from typing import Any, Literal
 from langchain_core.tools import BaseTool, tool
 
 from local_agent.exceptions import SecurityError
+from local_agent.security.approval import file_version
 from local_agent.security.policy import SecurityPolicy
 from local_agent.tools.browser_tools import checked_url
 from local_agent.tools.runtime_sessions import authorize
@@ -35,13 +36,15 @@ def download_to_file(policy: SecurityPolicy, url: str, path: str, *,
     checked_url(url)
     if url == "about:blank":
         raise ValueError("下载需要 HTTP 或 HTTPS 地址")
-    arguments = {"path": path, "overwrite": overwrite}
-    authorize(policy, "download_file", {**arguments, "url": url})
-    target = policy.resolve_writable_path(path)
+    arguments = {"path": path, "overwrite": overwrite, "url": url}
+    action = ("download_file", arguments)
+    authorize(policy, *action)
+    target = policy.resolve_writable_path(path, action=action)
+    expected_version = file_version(target) if overwrite else None
     if target.exists() and not overwrite:
         raise FileExistsError("目标文件已存在；确认覆盖后显式传 overwrite=true")
     target.parent.mkdir(parents=True, exist_ok=True)
-    if policy.resolve_writable_path(path) != target:
+    if policy.resolve_writable_path(path, action=action) != target:
         raise SecurityError("下载目标已变化")
     opener = urllib.request.build_opener(_HttpRedirects())
     digest = hashlib.sha256()
@@ -64,8 +67,10 @@ def download_to_file(policy: SecurityPolicy, url: str, path: str, *,
                     output.write(data)
                     digest.update(data)
                     size += len(data)
-        authorize(policy, "download_file", {**arguments, "url": url})
-        if policy.resolve_writable_path(path) != target:
+        if overwrite and file_version(target) != expected_version:
+            raise SecurityError("下载期间目标文件已变化，未覆盖目标文件")
+        authorize(policy, *action)
+        if policy.resolve_writable_path(path, action=action) != target:
             raise SecurityError("下载目标已变化，未替换目标文件")
         if overwrite:
             os.replace(temporary, target)

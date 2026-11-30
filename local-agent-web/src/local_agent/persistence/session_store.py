@@ -58,19 +58,31 @@ _COLUMNS = (
     "parent_session_id, origin_turn_id, "
     # 已读位置（2026-10-30）：用户最后一次打开并看到这条会话的时间。
     # 可空 = 从没打开过（这种会话不算"未读"，否则第一次开应用满屏都是未读）。
-    "last_read_at"
+    "last_read_at, workspace_bound"
 )
-_PLACEHOLDERS = ", ".join("?" * 15)
+_PLACEHOLDERS = ", ".join("?" * 16)
 
-#: 列表/搜索用的列清单：会话字段 + **该会话最后一轮对话的提交时间**（2026-10-30）。
+#: 该会话**最后一轮对话的提交时间**（一轮都没有时为 NULL）。
 #:
-#: 为什么不能用 `sessions.updated_at` 判未读：实测它只在建会话时写一次，`touch()` 虽然
-#: 存在却**没有任何调用方**（全仓搜索为空）。拿它比"我上次看到的时刻"，结果永远是已读。
-#: `conversation_turns.submitted_at` 才是每轮真正会动的那个时间。
-_SELECT_COLUMNS = (
-    f"{_COLUMNS}, "
+#: 为什么不用 `sessions.updated_at`：后者记的是"最后活动"，写它的地方包括
+#: :meth:`SessionStore.switch`——点开一条会话也算一次活动。`conversation_turns.submitted_at`
+#: 才是每轮真正会动的那个时间。
+_LAST_TURN_SUBQUERY = (
     "(SELECT MAX(t.submitted_at) FROM conversation_turns t"
-    " WHERE t.session_id = s.session_id) AS last_turn_at"
+    " WHERE t.session_id = s.session_id)"
+)
+
+#: 列表/搜索用的列清单：会话字段 + 上面那个时间（2026-10-30；未读判据也用它）。
+_SELECT_COLUMNS = f"{_COLUMNS}, {_LAST_TURN_SUBQUERY} AS last_turn_at"
+
+#: **侧栏排序键**（2026-11-23）：最后对话时间；还没聊过的会话退回创建时间。
+#:
+#: 为什么不用 `s.updated_at`：那是"最后活动"，点开会话就会推进它，于是侧栏在用户只是点开
+#: 看一眼之后整体重排一次——一句话都没说，顺序却变了，看起来像会话被挪走。
+#: 回退用 `created_at` 而不是 `updated_at`：新会话（零轮）必须出现在最前面，而它的
+#: `updated_at` 会被点击推着走，拿它当回退等于把这个 bug 放回来。
+_LAST_USED_ORDER = (
+    f"COALESCE({_LAST_TURN_SUBQUERY}, s.created_at) DESC, s.created_at DESC"
 )
 
 
@@ -101,10 +113,13 @@ class Session:
     #: 用户最后一次打开这条会话的时间（2026-10-30，与 ``updated_at`` 同一个格式）。
     #: ``None`` = 从没打开过：这种会话不算"未读"（否则第一次开应用满屏都是未读）。
     last_read_at: str | None = None
+    workspace_bound: bool = True
     #: 这个会话**最后一轮对话**的提交时间（只有列表/搜索查询会填）。
     #:
-    #: 未读判据用它而不是 ``updated_at``：后者只在建会话时写一次（`touch()` 其实是死代码），
-    #: 拿它比等于永远已读。为空（还没聊过 / 老库）时退回 ``updated_at``。
+    #: 两处用它：**未读判据**（:attr:`unread`）与**侧栏排序**（:data:`_LAST_USED_ORDER`）。
+    #: 都不看 ``updated_at``——那个记的是"最后活动"，点开会话就会变；轮次表的
+    #: ``submitted_at`` 才是每轮真正会动的那个时间。为空（还没聊过 / 老库）时退回
+    #: ``updated_at``（未读）或 ``created_at``（排序）。
     last_turn_at: str | None = None
 
     @property
@@ -149,12 +164,16 @@ def auto_title(text: str) -> str:
     return f"{flattened[:AUTO_TITLE_CHARS]}…"
 
 
-def _row_to_session(row: tuple[object, ...]) -> Session:
+def _row_to_session(row: tuple[object, ...], scratch_root: Path | None) -> Session:
+    workspace_bound = bool(row[15])
+    workspace_root = str(row[3])
+    if not workspace_bound and scratch_root is not None:
+        workspace_root = str(scratch_root / str(row[0]))
     return Session(
         session_id=str(row[0]),
         thread_id=str(row[1]),
         title=str(row[2]),
-        workspace_root=str(row[3]),
+        workspace_root=workspace_root,
         project_id=str(row[4]),
         created_at=str(row[5]),
         updated_at=str(row[6]),
@@ -166,8 +185,8 @@ def _row_to_session(row: tuple[object, ...]) -> Session:
         parent_session_id=str(row[12]) if row[12] is not None else None,
         origin_turn_id=str(row[13]) if row[13] is not None else None,
         last_read_at=str(row[14]) if row[14] is not None else None,
-        # 第 16 列只有列表/搜索那条查询会带（见 `_SELECT_COLUMNS`）。
-        last_turn_at=str(row[15]) if len(row) > 15 and row[15] is not None else None,
+        workspace_bound=workspace_bound,
+        last_turn_at=str(row[16]) if len(row) > 16 and row[16] is not None else None,
     )
 
 
@@ -183,18 +202,24 @@ class SessionStore:
     - 构造时传入的 ``workspace_root`` 是**启动默认值**（新会话的默认绑定目标），不再是过滤条件。
     """
 
-    def __init__(self, connection: sqlite3.Connection, *, workspace_root: Path) -> None:
+    def __init__(self, connection: sqlite3.Connection, *, workspace_root: Path,
+                 scratch_root: Path | None = None) -> None:
         self._connection = connection
         self.conversations = ConversationStore(connection)
         self.workspace_root = Path(workspace_root).resolve()
         self.project_id = project_id_for(self.workspace_root)
+        self.scratch_root = scratch_root
 
     # ------------------------------------------------------------------ 查询
 
     def list_sessions(
         self, *, workspace_root: Path | None = None, archived: bool = False
     ) -> list[Session]:
-        """列出会话，按最后活动时间倒序（最近使用的在前面）。
+        """列出会话，按最后对话时间倒序（最近聊过的在前面）。
+
+        排序键是 :data:`_LAST_USED_ORDER`（轮次表里最后一轮的提交时间，零轮时退回创建时间），
+        **不是** ``sessions.updated_at``（2026-11-23）：后者会被"点开会话"推进，于是点一下
+        侧栏那条旧会话它就跳到最前面——一句话都没说，顺序却变了。
 
         Args:
             workspace_root: 只看该工作区的会话；``None``（默认）列出**库内全部**会话。
@@ -211,17 +236,17 @@ class SessionStore:
             rows = self._connection.execute(
                 f"SELECT {_SELECT_COLUMNS} FROM sessions s"
                 f" WHERE s.archived = ?{side_chat_filter} "
-                "ORDER BY s.updated_at DESC, s.created_at DESC",
+                f"ORDER BY {_LAST_USED_ORDER}",
                 (int(archived),),
             ).fetchall()
         else:
             rows = self._connection.execute(
                 f"SELECT {_SELECT_COLUMNS} FROM sessions s"
                 f" WHERE s.workspace_root = ? AND s.archived = ?"
-                f"{side_chat_filter} ORDER BY s.updated_at DESC, s.created_at DESC",
+                f"{side_chat_filter} ORDER BY {_LAST_USED_ORDER}",
                 (normalize_path(workspace_root), int(archived)),
             ).fetchall()
-        return [_row_to_session(row) for row in rows]
+        return [_row_to_session(row, self.scratch_root) for row in rows]
 
     def search_sessions(
         self, query: str, *, limit: int = 20, archived: bool = False
@@ -235,8 +260,9 @@ class SessionStore:
         **索引不可用时退回旧口径**（标题 + 提问 LIKE）：本机 SQLite 没编 FTS5 时索引表不存在，
         这里按"表在不在"决定走哪条路，而不是让整条搜索报错。
 
-        排序口径**不变**：仍按 `updated_at` 倒序，不按相关度。侧栏是"最近用过的会话"，
-        换成相关度会让搜一次之后整体顺序跳变，用户会以为会话被挪走了。
+        排序口径**与列表一致**：按 :data:`_LAST_USED_ORDER`（最后对话时间，零轮退回创建时间），
+        不按相关度。侧栏是"最近聊过的会话"，换成相关度会让搜一次之后整体顺序跳变，
+        用户会以为会话被挪走了。
 
         `%` 与 `_` 按字面处理（用户输入不当作通配符），否则一次输入 `%` 就会把全部会话捞出来。
         """
@@ -250,10 +276,10 @@ class SessionStore:
             f"SELECT {_SELECT_COLUMNS} FROM sessions s "
             f"WHERE s.archived = ? AND (s.session_id IN ({placeholders})"
             " OR s.title LIKE ? ESCAPE '\\') "
-            "ORDER BY s.updated_at DESC, s.created_at DESC LIMIT ?",
+            f"ORDER BY {_LAST_USED_ORDER} LIMIT ?",
             (int(archived), *hit_ids, needle, limit),
         ).fetchall()
-        return [_row_to_session(row) for row in rows]
+        return [_row_to_session(row, self.scratch_root) for row in rows]
 
     # ------------------------------------------------------------ 用量账（v18）
 
@@ -311,10 +337,10 @@ class SessionStore:
             "WHERE s.archived = ? AND (s.title LIKE ? ESCAPE '\\' OR EXISTS ("
             "SELECT 1 FROM conversation_turns t WHERE t.session_id = s.session_id "
             "AND t.question LIKE ? ESCAPE '\\')) "
-            "ORDER BY s.updated_at DESC, s.created_at DESC LIMIT ?",
+            f"ORDER BY {_LAST_USED_ORDER} LIMIT ?",
             (int(archived), needle, needle, limit),
         ).fetchall()
-        return [_row_to_session(row) for row in rows]
+        return [_row_to_session(row, self.scratch_root) for row in rows]
 
     def promote(self, session_id: str) -> None:
         """侧聊转为正式会话（§21.7）：清掉血统两列。
@@ -335,7 +361,7 @@ class SessionStore:
             f"SELECT {_COLUMNS} FROM sessions WHERE parent_session_id=? ORDER BY created_at",
             (parent_session_id,),
         ).fetchall()
-        return [_row_to_session(row) for row in rows]
+        return [_row_to_session(row, self.scratch_root) for row in rows]
 
     def list_workspaces(self) -> list[str]:
         """已使用过的工作区（规范化路径，去重，最近使用的在前）。
@@ -384,7 +410,7 @@ class SessionStore:
         row = self._connection.execute(
             f"SELECT {_COLUMNS} FROM sessions WHERE session_id = ?", (session_id,)
         ).fetchone()
-        return _row_to_session(row) if row is not None else None
+        return _row_to_session(row, self.scratch_root) if row is not None else None
 
     def active(self) -> Session | None:
         """当前会话；没有（例如库是新建的）返回 ``None``。
@@ -397,7 +423,7 @@ class SessionStore:
             "ORDER BY updated_at DESC LIMIT 1",
             (STATUS_ACTIVE,),
         ).fetchone()
-        return _row_to_session(row) if row is not None else None
+        return _row_to_session(row, self.scratch_root) if row is not None else None
 
     def is_thread_taken(self, thread_id: str) -> bool:
         """该 ``thread_id`` 是否已被某个会话占用（``thread_id`` 在库内全局唯一）。"""
@@ -459,6 +485,7 @@ class SessionStore:
         activate: bool = True,
         parent_session_id: str | None = None,
         origin_turn_id: str | None = None,
+        workspace_bound: bool = True,
     ) -> Session:
         """新建会话并切换过去（原来的当前会话变为 ``idle``）。
 
@@ -478,8 +505,13 @@ class SessionStore:
             raise SessionStoreError(f"未知会话模式：{mode}")
         if kind not in SESSION_KINDS:
             raise SessionStoreError(f"未知会话来源：{kind}")
-        root = self.workspace_root if workspace_root is None else Path(workspace_root).resolve()
         session_id = uuid4().hex[:12]
+        if workspace_bound:
+            root = self.workspace_root if workspace_root is None else Path(workspace_root).resolve()
+        else:
+            if workspace_root is not None or self.scratch_root is None:
+                raise SessionStoreError("无工作区会话需要独立的会话文件目录")
+            root = self.scratch_root / session_id
         now = _now()
         record = Session(
             session_id=session_id,
@@ -495,9 +527,11 @@ class SessionStore:
             kind=kind,
             parent_session_id=parent_session_id,
             origin_turn_id=origin_turn_id,
+            workspace_bound=workspace_bound,
         )
         with self._connection:
-            self._register_workspace(root)
+            if workspace_bound:
+                self._register_workspace(root)
             if activate:
                 self._deactivate_all()
             self._connection.execute(
@@ -520,12 +554,20 @@ class SessionStore:
                     # 新会话的已读位置是 NULL（2026-10-30）：NULL 表示"从没打开过"，
                     # 不算未读。用户切到它时前端会打一次 `mark_read`。
                     record.last_read_at,
+                    int(record.workspace_bound),
                 ),
             )
         return record
 
     def switch(self, session_id: str) -> Session:
-        """把指定会话设为当前会话，并记下这次使用（随后按其 ``thread_id`` 读图）。"""
+        """把指定会话设为当前会话，并记下这次**活动**（随后按其 ``thread_id`` 读图）。
+
+        注意 ``updated_at`` 记的是"最后活动"，**不是**"最后对话"（2026-11-23）：点开一条会话
+        也算一次活动，所以这里会推进它。**侧栏不用它排序**——否则点一下就把那条旧会话顶到
+        最前面，用户看到的是一次无声的重排。侧栏的顺序看 :data:`_LAST_USED_ORDER`，只认轮次
+        表里最后一轮的提交时间。``updated_at`` 现在服务另外两处：工作区列表的"最近使用"
+        （:meth:`list_workspaces`）与"回到该工作区上次打开的会话"（:meth:`switch_workspace`）。
+        """
         target = self._require(session_id)
         if target.archived:
             raise SessionStoreError("请先恢复已归档的会话")
@@ -562,7 +604,7 @@ class SessionStore:
             (normalize_path(root),),
         ).fetchone()
         if row is not None:
-            return self.switch(_row_to_session(row).session_id)
+            return self.switch(_row_to_session(row, self.scratch_root).session_id)
         return self.create(title=title, workspace_root=root)
 
     def rename(self, session_id: str, title: str) -> Session:
@@ -678,7 +720,10 @@ class SessionStore:
         last_checkpoint_id: str | None = None,
         title_hint: str | None = None,
     ) -> Session:
-        """一轮对话结束后更新最后活动时间与 Checkpoint 指针。
+        """一轮对话提交时更新最后活动时间与 Checkpoint 指针。
+
+        ``updated_at`` 只是"最后活动"的一个汇总，**侧栏不靠它排序**（见
+        :data:`_LAST_USED_ORDER`）——那里用的是每轮真正落库的 ``conversation_turns.submitted_at``。
 
         Args:
             session_id: 目标会话。

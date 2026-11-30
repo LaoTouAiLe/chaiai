@@ -81,10 +81,12 @@ BINARY_EXTS = frozenset({
 #: 要看后面的页就让助手读（`read_file` 的 `start_page`）。实测 5 页约 0.25~0.5 s。
 PREVIEW_DOCUMENT_PAGES = 5
 
-#: 文档预览的提取缓存：键 = (路径, mtime_ns, 大小)。预览是**同步 HTTP**，
+#: 文档预览的提取缓存：键 = (路径, mtime_ns, 大小, 起始页)。预览是**同步 HTTP**，
 #: 36 MB 的 PDF 抽 5 页要 0.5 s、3033 行的 xlsx 要 0.6 s（2026-10-29 实测），
 #: 没有缓存时用户来回点几次就会明显卡顿；键里带 mtime，文件一改自然失效。
-_PREVIEW_DOC_CACHE: dict[tuple[str, int, int], ExtractOutcome] = {}
+#: 起始页也进键（2026-11-03 分页预览）：同一份文档翻到第 6 页读的是另一段内容，
+#: 不区分就会把第 1 页的抽文当成第 6 页的。类型标注此前漏了这一维。
+_PREVIEW_DOC_CACHE: dict[tuple[str, int, int, int], ExtractOutcome] = {}
 _PREVIEW_DOC_CACHE_MAX = 8
 
 IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp"})
@@ -231,7 +233,8 @@ def _scan(
             scope=scope,
             session_id=session.session_id,
             session_title=proj.sanitize_text(session.title, service._secrets),
-            workspace_id=workspace_id_of(session.workspace_root),
+            workspace_id=(workspace_id_of(session.workspace_root) if session.workspace_bound
+                          else f"session:{session.session_id}"),
             created_at=created_at or session.updated_at,
         )
 
@@ -383,7 +386,7 @@ def resolve_preview_target(service: ApplicationService, *, path: str, workspace_
             raise LookupError("附件存储不可用。")
         root = Path(store.root).resolve()
     else:
-        root = Path(service._path_for_workspace_id(workspace_id) if workspace_id
+        root = Path(service._path_for_file_root(workspace_id) if workspace_id
                     else service._workspace_root).resolve()
     candidate = Path(path)
     target = (candidate if candidate.is_absolute() else root / candidate).resolve()

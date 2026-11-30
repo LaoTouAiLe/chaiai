@@ -440,7 +440,7 @@ export function useCreateSession() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ workspaceId, mode }: { workspaceId: string | null; mode: 'chat' | 'agent' }) =>
-      createSession(workspaceId === null ? { mode } : { workspace_id: workspaceId, mode }),
+      createSession({ workspace_id: workspaceId, mode }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces })

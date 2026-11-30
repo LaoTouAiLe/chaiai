@@ -59,6 +59,12 @@ class CronJobsView(DataView):
     jobs: list[CronJobView]
     #: 调度线程是否在跑——没有它，任务永远不会触发，页面必须能显示这个事实。
     scheduler_running: bool = False
+    #: 本应运行却没起来的原因（例如没有持有单实例锁）。为 ``None`` 时"没在跑"只是没启动/已停止。
+    scheduler_blocked_reason: str | None = None
+    #: 最近一次**完整走完**的扫描时刻。页面据此判断调度器是不是卡住了。
+    last_tick_at: str | None = None
+    #: 调度线程活着但连续多个间隔没有完成一轮——任务可能不再按时触发。
+    scheduler_stale: bool = False
 
 
 class CronRunsPageView(DataView):

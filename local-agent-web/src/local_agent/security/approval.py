@@ -135,6 +135,16 @@ def action_fingerprint(
             default=str,
         )
         parts += [path, _file_digest(path), _hash_text(change)]
+    elif tool_name == "download_file":
+        path = _normalized_path(policy, str(args.get("path") or ""))
+        overwrite = bool(args.get("overwrite"))
+        try:
+            version: tuple[int, int, int, int, int] | str | None = (
+                file_version(Path(path)) if overwrite and Path(path).is_absolute() else None
+            )
+        except (OSError, ValueError):
+            version = "unreadable"
+        parts.append(json.dumps([path, _text(args.get("url")), overwrite, version], ensure_ascii=False))
     elif tool_name == "delete_file":
         path = _normalized_path(policy, str(args.get("path") or ""))
         parts += [path, str(bool(args.get("recursive"))), _delete_target_summary(path)]
@@ -209,6 +219,10 @@ def describe_impact(
     if tool_name in {"edit_file", "write_file"}:
         marker = _external_marker(policy, path_text)
         return f"{marker}写入 {path_text}：{decision.reason}"
+    if tool_name == "download_file":
+        marker = _external_marker(policy, path_text)
+        overwrite = "（允许覆盖已有文件）" if args.get("overwrite") else ""
+        return f"{marker}下载到 {path_text}{overwrite}：{decision.reason}"
     return f"{tool_name}：{decision.reason}"
 
 
@@ -281,6 +295,15 @@ def _normalized_path(policy: SecurityPolicy, raw: str) -> str:
         return policy.resolve_path(raw or ".").as_posix()
     except Exception:  # noqa: BLE001 — 指纹计算不因路径非法而失败
         return (raw or "").strip()
+
+
+def file_version(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Identify the version of an on-disk file without opening a large download."""
+    try:
+        metadata = path.stat()
+    except FileNotFoundError:
+        return None
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
 
 
 def _file_digest(path_text: str) -> str:

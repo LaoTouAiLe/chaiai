@@ -6,6 +6,7 @@
 """
 
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -115,6 +116,29 @@ def test_rejecting_a_running_terminal_is_refused(terminal_api):
 
     assert decide(client, live["approval_id"], "reject").status_code == 409
     assert len(spawned) == 1
+
+
+def test_standalone_terminal_operates_in_session_and_closes_on_delete(terminal_api):
+    client, runtime, workspace, spawned, scopes = terminal_api
+    open_terminal(client, workspace)
+    created = client.post("/api/sessions", json={"workspace_id": None}).json()
+    sid = created["session_id"]
+    scope = f"session:{sid}"
+    session = runtime.database.sessions.get(sid)
+    root = Path(session.workspace_root)
+    listing = client.get("/api/workspace/files", params={"workspace_id": scope})
+    assert listing.status_code == 200 and listing.json()["entries"] == []
+    assert not root.exists()
+    live = open_terminal(client, scope)
+    assert live["status"] == "running" and Path(live["cwd"]) == root
+    assert scopes[-1].standalone and scopes[-1].workspace_only and not scopes[-1].grants
+    (root / "artifact.txt").write_text("temporary output", encoding="utf-8")
+    sibling = root.parent / "other-session"
+    sibling.mkdir()
+    assert client.post(f"/api/sessions/{sid}/archive").status_code == 200
+    assert client.delete(f"/api/sessions/{sid}").status_code == 204
+    assert spawned[-1].closed and not spawned[0].closed
+    assert not root.exists() and sibling.is_dir()
 
 
 def test_permission_mode_follows_the_current_tier(terminal_api, monkeypatch):

@@ -147,7 +147,8 @@ def open_checkpointer(database_path: Path) -> SqliteSaver:
     return _prepare(database_path)[1]
 
 
-def open_database(database_path: Path, *, workspace_root: Path) -> ChatDatabase:
+def open_database(database_path: Path, *, workspace_root: Path,
+                  scratch_root: Path | None = None) -> ChatDatabase:
     """打开 Checkpoint 与配套的会话索引（页面用这个入口）。
 
     Args:
@@ -164,7 +165,7 @@ def open_database(database_path: Path, *, workspace_root: Path) -> ChatDatabase:
     return ChatDatabase(
         connection=connection,
         checkpointer=saver,
-        sessions=SessionStore(connection, workspace_root=workspace_root),
+        sessions=SessionStore(connection, workspace_root=workspace_root, scratch_root=scratch_root),
     )
 
 

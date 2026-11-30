@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from local_agent.application.terminal_models import TerminalDecision, TerminalList, TerminalView
+from local_agent.application.workspace_view import session_files_root
+from local_agent.persistence.session_store import Session
 from local_agent.persistence.terminal_audit import TerminalAudit
 from local_agent.security.path_guard import ExternalPathPolicy
 from local_agent.security.policy import SecurityPolicy
@@ -78,7 +80,9 @@ class TerminalManager:
             self._thread.start()
 
     def _context(self, workspace_id: str) -> tuple[Path, str, SecurityPolicy, str]:
-        root = self.service._path_for_workspace_id(workspace_id).resolve(strict=True)
+        session = self._standalone_session(workspace_id)
+        root = (session_files_root(session, create=True) if session is not None
+                else self.service._path_for_workspace_id(workspace_id).resolve(strict=True))
         if not root.is_dir():
             raise TerminalError("工作区目录已不存在。")
         policy = SecurityPolicy.from_config(self.service._app_config, workspace_root=root,
@@ -86,13 +90,21 @@ class TerminalManager:
         current = policy.external_policy
         mode: Literal["read-only", "workspace-write"] = (
             "read-only" if current.mode == "read-only" else "workspace-write")
-        policy.external_policy = ExternalPathPolicy(mode=mode, workspace_only=True)
+        policy.external_policy = ExternalPathPolicy(mode=mode, workspace_only=True, standalone=session is not None)
         # shell 由配置决定（2026-10-28）：默认 PowerShell（和自己开的终端一致），
         # 找不到就退回 cmd。它参与下面的指纹——换了 shell，旧请求自然失效。
         shell, _powershell = resolve_terminal_shell(self.service._app_config.terminal.shell)
         signature = json.dumps([str(root), shell, current.mode, dict(current.grants),
                                 self.service._app_config.security.model_dump(mode="json")], sort_keys=True)
         return root, shell, policy, hashlib.sha256(signature.encode()).hexdigest()
+
+    def _standalone_session(self, scope_id: str) -> Session | None:
+        if not scope_id.startswith("session:"):
+            return None
+        session = self.service._session_or_raise(scope_id.removeprefix("session:"))
+        if session.workspace_bound:
+            raise TerminalError("此会话已绑定工作区，请使用工作区终端。", 404)
+        return session
 
     def _save(self, item: _Terminal) -> None:
         view = item.view
@@ -102,7 +114,8 @@ class TerminalManager:
             decision=item.decision, status=view.status))
 
     def listing(self, workspace_id: str) -> TerminalList:
-        self.service._path_for_workspace_id(workspace_id)
+        if self._standalone_session(workspace_id) is None:
+            self.service._path_for_workspace_id(workspace_id)
         with self._lock:
             available = supported() and not self._closed and self._thread is not None
             return TerminalList(available=available,
@@ -119,7 +132,7 @@ class TerminalManager:
 
         审计仍写一条 `approve`：语义是"打开即授予"，不是"没有任何人授权"。
         """
-        with self._lock:
+        with self.service._catalog_lock, self._lock:
             if not self.listing(workspace_id).available:
                 raise TerminalError("当前服务无法提供受控终端。", 503)
             if sum(item.view.status == "running" for item in self._items.values()) >= 4:
@@ -147,7 +160,7 @@ class TerminalManager:
 
     def decide(self, approval_id: str, decision: TerminalDecision) -> TerminalView:
         """旧审批接口（保留兼容）。新终端已直接启动，再 decide 会得到"已失效"。"""
-        with self._lock:
+        with self.service._catalog_lock, self._lock:
             item = self._items.get(approval_id)
             if item is None:
                 raise TerminalError("审批请求不存在或服务已重启。", 404)
@@ -292,9 +305,11 @@ class TerminalManager:
                 self._finish(item, detail="终端已手动结束。")
             return item.view.model_copy()
 
-    def revoke(self) -> None:
+    def revoke(self, scope_id: str | None = None) -> None:
         with self._lock:
             for item in self._items.values():
+                if scope_id is not None and item.view.workspace_id != scope_id:
+                    continue
                 if item.view.status == "running":
                     self._finish(item, detail="权限变化或服务关闭，终端已结束。")
                 elif item.view.status == "pending":

@@ -400,6 +400,12 @@ def current_cwd_text(context: RuntimeContext) -> str:
     **工具的可读写范围仍是工作区根**，这一点必须同时说出来，否则它会以为能去那个目录读写。
     """
     cwd = context.current_cwd
+    if context.security_policy is not None and context.security_policy.external_policy.standalone:
+        return (
+            ".（此会话没有绑定工作区。相对路径指向本会话的文件目录。"
+            "在这里生成文件、下载和安装临时依赖，工具缓存也放在此目录。"
+            "读取本机其他文件请使用明确的绝对路径；修改会话外的文件会按目标请求授权。）"
+        )
     try:
         relative = cwd.relative_to(context.workspace_root)
     except ValueError:

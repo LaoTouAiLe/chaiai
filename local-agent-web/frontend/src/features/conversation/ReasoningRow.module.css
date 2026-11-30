@@ -7,7 +7,7 @@
 }
 .row:hover { color: var(--law-text-primary); }
 .row:focus-visible { outline: 2px solid var(--law-text-secondary); outline-offset: 3px; }
-.icon { flex: 0 0 14px; font-size: 20px; text-align: center; }
+.icon { flex: none; }
 .title { flex: 0 0 auto; font-weight: 500; }
 .chevron { display: inline-flex; flex: 0 0 auto; transition: transform 160ms ease; }
 .chevron[data-open='true'] { transform: rotate(90deg); }

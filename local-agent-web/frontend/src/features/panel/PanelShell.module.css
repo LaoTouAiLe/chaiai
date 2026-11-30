@@ -35,7 +35,7 @@
   width: calc(var(--rendered-width) - 2px);
   height: 100%;
   min-height: 0;
-  container-type: inline-size;
+  container: work-panel / inline-size;
   overflow: hidden;
   border-radius: 0;
   background: var(--c-canvas);
@@ -650,7 +650,7 @@
   color: var(--shiki-dark) !important;
 }
 
-@container (max-width: 440px) {
+@container work-panel (max-width: 440px) {
   .filesSplit {
     flex-direction: column;
   }
@@ -730,6 +730,15 @@
 .filesSplit { position: relative; }
 .treeToggle { position: absolute; right: 7px; bottom: 8px; z-index: 5; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--c-line); border-radius: 6px; background: var(--c-panel); color: var(--c-text-2); cursor: pointer; box-shadow: 0 1px 4px #0001; }
 .treeToggle:hover { background: var(--c-hover); color: var(--c-text-1); }
+.filesSplit[data-tree-open='false'] > .filesSide,
+.filesSplit[data-tree-open='false'] > .filesResizer { display: none; }
+@container work-panel (max-width: 440px) {
+  .filesSplit[data-has-tree='true'] > .treeToggle,
+  .filesSplit[data-has-tree='true'] > .filesResizer,
+  .filesSplit[data-has-tree='true'][data-file-selected='true'] > .filesSide,
+  .filesSplit[data-has-tree='true'][data-file-selected='false'] > .filesMain { display: none; }
+  .filesSplit[data-has-tree='true'][data-file-selected='false'] > .filesSide { display: flex; }
+}
 .filesSideHead { padding: 8px; }
 .treeScroll { padding: 6px 4px 42px; }
 .filesSide { background: var(--c-bg); }

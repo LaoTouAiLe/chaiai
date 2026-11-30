@@ -56,6 +56,8 @@
   /* 强调与语义（文字色均已按白底核算 ≥4.5:1） */
   --c-accent: var(--dsw-alias-state-business-primary);
   --c-accent-soft: var(--dsw-alias-state-business-tertiary);
+  --c-brand-icon: #8d462a;
+  --c-brand-icon-bg: #f5e8dd;
   --c-success: #12805c;
   --c-success-soft: #e9f7f1;
   --c-warn: #b45309;
@@ -383,6 +385,8 @@
 
   --c-accent: var(--dsw-alias-state-business-primary);
   --c-accent-soft: var(--dsw-alias-state-business-tertiary);
+  --c-brand-icon: #ffc18e;
+  --c-brand-icon-bg: #392a26;
   --c-success: #3dd68c;
   --c-success-soft: #12271e;
   --c-warn: #f0a742;

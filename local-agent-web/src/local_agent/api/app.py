@@ -35,9 +35,9 @@ from local_agent.application.errors import ApplicationError
 from local_agent.application.maintenance import MemoryMaintenance
 
 #: OpenAPI 里的接口版本：与包版本同步（发布 v0.3.0 时统一，避免文档与包各说各话）。
-API_VERSION: Final[str] = "0.3.1"
+API_VERSION: Final[str] = "0.4.0"
 
-DESCRIPTION = """v0.3 本机 Web 服务（单进程、单 worker）。
+DESCRIPTION = """chaiai 本机 Web 服务（单进程、单 worker）。
 
 - 业务契约：`ARCHITECTURE.md` §15；路由形态：`V0_4_DEVELOPMENT_PLAN.md` §6.2。
 - 所有响应体是应用层的 DTO（`local_agent.application.models`）；业务错误统一是
@@ -65,7 +65,9 @@ def create_app(runtime: ApiRuntime) -> FastAPI:
     """按一套运行时装出可服务的应用。"""
     # 定时任务的调度线程随应用启停（§21.5）。**不**放在 ApplicationService 构造里：
     # 每个测试都会新建 service，那样每建一个就泄漏一个后台线程。
-    scheduler = CronScheduler(runtime.service)
+    # `instance_locked`：没有单实例锁时不启动调度器（2026-11-24）——两个进程各跑一份扫描会把
+    # 同一批任务触发两次，而这件事一旦发生没有任何地方会报错。
+    scheduler = CronScheduler(runtime.service, instance_locked=runtime.lock is not None)
     browsers = BrowserManager(runtime.service)
     # 记忆维护（2026-11-02，§10.3）：`run_forgetting` 的判定早就有，入口只有 CLI。这里把它接上
     # 定时器——启动时判定"长期记忆是否启用"，没启用就不起线程（不起空转线程）。

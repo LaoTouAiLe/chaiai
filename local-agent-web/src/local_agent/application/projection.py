@@ -1834,7 +1834,7 @@ def project_snapshot(
     state: Mapping[str, Any],
     *,
     session_id: str,
-    workspace: WorkspaceRef,
+    workspace: WorkspaceRef | None,
     title: str,
     snapshot_id: str,
     created_at: datetime,

@@ -10,7 +10,11 @@
 .tabs { grid-column: 1 / -1; align-self: end; min-width: 0; }
 .tabs button { font-size: var(--law-text-md); }
 .panelLabel { font-size: 12px; }
+.mobileScope { display: none; }
 .sideChatTag { padding: 3px 8px; border-radius: 8px; background: var(--c-accent-soft); color: var(--c-accent); font-size: 11px; white-space: nowrap; }
 .sideChatHint { margin-left: 7px; color: var(--c-text-3); }
 @media (max-width: 900px) { .bar { padding-inline: 20px; } .panelLabel { display: none; } }
 @media (max-width: 600px) { .bar { padding-inline: 16px; gap: 6px; } .breadcrumb { display: none; } .title { font-size: var(--law-text-md); } }
+@media (max-width: 600px) {
+  .mobileScope { display: inline-flex; flex: none; padding: 2px 6px; border-radius: 6px; background: var(--c-brand-icon-bg); color: var(--c-brand-icon); font-size: 11px; white-space: nowrap; }
+}

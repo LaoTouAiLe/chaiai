@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from local_agent.application import conversation
@@ -153,7 +152,8 @@ def export_session(service: Any, session_id: str, fmt: str = "markdown") -> tupl
         conversation.initialize(service, session)
         turns, branches = conversation.collect(service, session)
     exported_at = datetime.now(timezone.utc)
-    workspace_label = service._ref_for(Path(session.workspace_root)).display_name
+    workspace = service._workspace_ref(session)
+    workspace_label = workspace.display_name if workspace is not None else "无工作区"
     # 收窄成字面量再往下传：路由层已经用 `Literal` 校验过，这里只是把类型对齐，
     # 不用 `cast` —— 认不出的值按 markdown 处理，不会造出第三种形态。
     shape: ExportFormat = "json" if fmt == "json" else "markdown"

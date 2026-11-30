@@ -268,3 +268,8 @@
 .pdfPage:last-child { margin-bottom: 0; }
 .pdfPage canvas { margin: 0; box-shadow: none; }
 .pagePlaceholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; color: #777; font-size: 12px; }
+.backToFiles { display: none; }
+@container work-panel (max-width: 440px) {
+  .backToFiles { display: inline-flex; align-items: center; gap: 2px; flex: none; min-height: 32px; padding: 0 4px; color: var(--c-text-2); font-size: 12px; }
+  .tool[data-narrow-back='true'] { display: none; }
+}

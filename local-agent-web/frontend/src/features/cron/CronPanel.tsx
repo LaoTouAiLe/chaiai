@@ -117,9 +117,23 @@ export function CronPanel({ onOpenSession }: { onOpenSession?: (sessionId: strin
         </Button>
       </header>
 
-      {data?.scheduler_running === false ? (
+      {data?.scheduler_blocked_reason ? (
         <p role="alert" className={styles.notice}>
-          调度器未运行：任务会保存但**不会自动触发**。请从源码方式启动服务（`local-agent` 命令）。
+          调度器未运行：{data.scheduler_blocked_reason}任务会保存但不会自动触发。
+        </p>
+      ) : data?.scheduler_running === false ? (
+        <p role="alert" className={styles.notice}>
+          调度器未运行：任务会保存但不会自动触发。请检查服务是否已正常启动。
+        </p>
+      ) : null}
+
+      {data?.scheduler_stale ? (
+        <p role="alert" className={styles.notice}>
+          调度器心跳已停止：
+          {data.last_tick_at === null
+            ? '服务启动后还没有完成过一轮扫描'
+            : `最近一次扫描是 ${formatTime(data.last_tick_at)}`}
+          ，任务可能不会按时触发。请重启服务。
         </p>
       ) : null}
 

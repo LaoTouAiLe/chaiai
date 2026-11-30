@@ -239,7 +239,9 @@ def open_runtime(
         app_config = resolve_data_paths(app_config)
         # 技能发现根里的相对路径同样钉到 base_dir（2026-10-16）：解压到哪个盘都能用。
         app_config = resolve_skill_paths(app_config, base_dir)
-        database = checkpoint_module.open_database(database_path, workspace_root=workspace_root)
+        database = checkpoint_module.open_database(
+            database_path, workspace_root=workspace_root, scratch_root=data_root / "session-workdirs",
+        )
         settings = _open_settings(app_config, base_dir=base_dir)
         # MCP（2026-10-20；契约 §6.13）：开关关着时返回 None，`mcp` 能力因此不进能力集。
         mcp_manager = build_mcp_manager(app_config, base_dir=base_dir, data_root=data_root,

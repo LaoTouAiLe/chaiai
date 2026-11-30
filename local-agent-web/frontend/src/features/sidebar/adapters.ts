@@ -120,7 +120,12 @@ export function mapSidebar(inputs: SidebarInputs, now: number = Date.now()): Sid
     sessions: group(sessions.filter((session) => session.workspace?.workspace_id === workspace.workspace_id)),
   }))
   const ids = new Set(workspaces.map((workspace) => workspace.workspace_id))
-  const ungrouped = sessions.filter((session) => !ids.has(session.workspace.workspace_id))
+  const standalone = sessions.filter((session) => session.workspace === null)
+  if (standalone.length > 0) result.unshift({
+    id: 'standalone', title: '无工作区', managed: false, sessions: group(standalone),
+  })
+  const ungrouped = sessions.filter((session) =>
+    session.workspace !== null && !ids.has(session.workspace.workspace_id))
   if (ungrouped.length > 0) result.push({
     id: 'ungrouped', title: '未分组会话', managed: false, sessions: group(ungrouped),
   })

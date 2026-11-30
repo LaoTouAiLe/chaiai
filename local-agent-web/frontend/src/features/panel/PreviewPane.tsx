@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiError, previewArtifact } from '../../api/client'
 import { useArtifactsDetail } from '../../api/queries'
-import { Close, Copy } from '../../components/icons'
+import { ChevronLeft, Close, Copy } from '../../components/icons'
 import { Button } from '../../components/ui/Button'
 import { MarkdownMessage } from '../conversation/MarkdownMessage'
 import { SpreadsheetView } from './SpreadsheetView'
@@ -26,11 +26,12 @@ const HIGHLIGHT_LIMIT = 60_000
  *
  * 布局仍是**左内容右目录**（用户 2026-11-03 明确要保留的那一点）。
  */
-export function PreviewPane({ path, workspaceId, scope, onClose }: {
+export function PreviewPane({ path, workspaceId, scope, onClose, narrowBack = false }: {
   path: string
   workspaceId: string | null
   scope: 'workspace' | 'attachments'
   onClose: () => void
+  narrowBack?: boolean
 }) {
   const first = useArtifactsDetail(path, workspaceId ?? undefined, scope, 'formatted')
   const [extra, setExtra] = useState<string[]>([])
@@ -105,6 +106,11 @@ export function PreviewPane({ path, workspaceId, scope, onClose }: {
   return (
     <section className={styles.pane} aria-label="文件预览">
       <header className={styles.bar}>
+        {narrowBack ? (
+          <button type="button" className={styles.backToFiles} onClick={onClose}>
+            <ChevronLeft size={14} />返回文件列表
+          </button>
+        ) : null}
         <span className={styles.name} title={path}>{parent ? `${parent}/` : ''}{name}</span>
         <span className={styles.spacer} />
         {isText && rich ? <div className={styles.modeSwitch} role="group" aria-label="文件显示方式">
@@ -130,7 +136,8 @@ export function PreviewPane({ path, workspaceId, scope, onClose }: {
           </button>
         ) : null}
         {scope === 'workspace' ? <OpenInAppMenu path={path} workspaceId={workspaceId} /> : null}
-        <button type="button" className={styles.tool} title="关闭文件预览" aria-label="关闭文件预览" onClick={onClose}><Close size={14} /></button>
+        <button type="button" className={styles.tool} data-narrow-back={narrowBack}
+          title="关闭文件预览" aria-label="关闭文件预览" onClick={onClose}><Close size={14} /></button>
       </header>
 
       <div className={`${styles.body} ${wrap ? '' : styles.nowrap}`}>
