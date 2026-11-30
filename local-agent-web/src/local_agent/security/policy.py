@@ -512,9 +512,12 @@ class SecurityPolicy:
             # 但用户可以要求"没有内核级边界就别执行命令"。这条必须抛错而不是返回 None——返回 None
             # 就等于"进沙箱"变成了"不进沙箱"，两者在调用点长得一样。
             if self.require_sandbox or self.external_policy.standalone:
+                reason = (
+                    "security.require_sandbox 已开启，但当前平台给不出 OS 级写边界"
+                    if self.require_sandbox else "本次命令需要 OS 级写边界，但当前平台无法提供"
+                )
                 raise SecurityError(
-                    "本次命令需要 OS 级写边界，但当前平台无法提供"
-                    f"（{posix_sandbox.unavailable_reason()}）：已拒绝在无边界的情况下执行命令"
+                    f"{reason}（{posix_sandbox.unavailable_reason()}）：已拒绝在无边界的情况下执行命令"
                 )
             return None
         if cwd is not None and not is_within(cwd, self.workspace_root):

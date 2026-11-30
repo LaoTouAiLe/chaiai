@@ -533,7 +533,7 @@ def test_error_text_rejects_secrets_but_accepts_paths() -> None:
 
 def test_error_view_rejects_naive_timestamps() -> None:
     # 裸 datetime 正是这条测试要证明会被拒绝的输入，所以这里刻意不写 tzinfo。
-    naive = datetime(2026, 9, 23, 9, 20)  # noqa: DTZ001
+    naive = datetime(2026, 9, 23, 9, 20)
     with pytest.raises(ValidationError):
         ErrorView(
             code=app_errors.SESSION_BUSY,

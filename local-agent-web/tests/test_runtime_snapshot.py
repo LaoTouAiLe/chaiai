@@ -403,6 +403,7 @@ class _FakeContext:
     workspace_root = Path("/ws")
     current_cwd = Path("/ws")
     app_config = _FakeAppConfig()
+    security_policy = None
     #: 用户在设置里禁用的技能（2026-10-16）：与 `RuntimeContext` 同名字段对齐，
     #: 否则"技能清单要不要过滤"这条语义在快照用例里根本走不到。
     disabled_skills: frozenset[str] = frozenset()

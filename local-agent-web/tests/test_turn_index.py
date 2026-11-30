@@ -163,18 +163,28 @@ def test_backfill_rebuilds_after_index_loss(tmp_path: Path) -> None:
 
 
 def test_upgrade_backfills_turns_written_before_v17(tmp_path: Path) -> None:
-    """真实升级路径：v16 的库里有轮次，升到 v17 之后必须能搜到它们。"""
+    """v16 的旧轮次升级后可检索，历史会话仍关联原工作区。"""
     connection = sqlite3.connect(tmp_path / "chat.sqlite")
     migrations._apply(connection, migrations._CHAT_MIGRATIONS[:16])
+    session_id = "old-session"
+    stamp = "2026-11-02T00:00:00+00:00"
+    connection.execute(
+        "INSERT INTO sessions (session_id, thread_id, title, workspace_root, project_id, "
+        "created_at, updated_at, status, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (session_id, "old-thread", "旧会话", tmp_path.resolve().as_posix(), "old-project",
+         stamp, stamp, "active", "agent"),
+    )
+    connection.commit()
     store = _store(connection, tmp_path)
-    session = store.create(title="旧会话", workspace_root=tmp_path)
     # v16 没有索引表：这次写入只落 conversation_turns。
-    store.conversations.sync(session.session_id, "main", [_turn("t1", "旧问题", "旧回答里提到影子库。")], None)
-    assert store.search_sessions("影子库") == []
+    store.conversations.sync(session_id, "main", [_turn("t1", "旧问题", "旧回答里提到影子库。")], None)
+    assert not turn_index.table_exists(connection)
 
     assert migrations.apply_migrations(connection) == migrations.CHAT_SCHEMA_VERSION
 
-    assert [item.session_id for item in store.search_sessions("影子库")] == [session.session_id]
+    matches = store.search_sessions("影子库")
+    assert [item.session_id for item in matches] == [session_id]
+    assert matches[0].workspace_bound and Path(matches[0].workspace_root) == tmp_path.resolve()
 
 
 def test_migration_is_fail_open_without_fts5(
